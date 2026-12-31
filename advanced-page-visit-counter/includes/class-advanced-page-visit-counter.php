@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * The file that defines the core plugin class
  *
@@ -154,11 +158,8 @@ class Advanced_Page_Visit_Counter {
 
 		$plugin_admin = new Advanced_Page_Visit_Counter_Admin( $this->get_plugin_name(), $this->get_version() );
 
-		$this->loader->add_action( 'admin_enqueue_scripts', $plugin_admin, 'enqueue_styles' );
-		$this->loader->add_action( 'admin_enqueue_scripts', $plugin_admin, 'enqueue_scripts' );
 		$this->loader->add_action( 'apvc_download_geo_files', $plugin_admin, 'apvc_download_geo_files' );
 		$this->loader->add_action( 'cron_schedules', $plugin_admin, 'custom_cron_schedule' );
-		$this->loader->add_action( 'init', $plugin_admin, 'apvc_schedule_internal_data_refresh' );
 		$this->loader->add_action( 'admin_bar_menu', $plugin_admin, 'apvc_admin_bar_items', 100 );
 		$this->loader->add_action( 'apvc_two_weeks_geo_data_update', $plugin_admin, 'apvc_two_weeks_geo_data_update' );
 		$this->loader->add_action( 'upgrader_process_complete', $plugin_admin, 'apvc_after_plugin_update_function', 10, 2 );
@@ -169,13 +170,13 @@ class Advanced_Page_Visit_Counter {
 
 			foreach( $post_types as $post_type ) {
 				add_filter( 'manage_'.$post_type.'_posts_columns', function ( $columns ) {
-					return array_merge( $columns, [ 'views' => __( 'Views', 'apvc' ) ] );
+					return array_merge( $columns, [ 'views' => __( 'Views', 'advanced-page-visit-counter' ) ] );
 				} );
 
 				add_action( 'manage_'.$post_type.'_posts_custom_column', function ( $column_key, $post_id ) {
 					if ( $column_key == 'views' ) {
 						echo '<span style="color:green;">';
-						echo APVC_Query::get_view_count( $post_id );
+						echo esc_html( number_format_i18n( (int) APVC_Query::get_view_count( $post_id ) ) );
 						echo '</span>';
 					}
 				}, 10, 2 );

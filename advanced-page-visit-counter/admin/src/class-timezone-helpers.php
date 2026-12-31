@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 class APVC_Timezone_Helpers {
 
 	public static function get_utc_timezone() {

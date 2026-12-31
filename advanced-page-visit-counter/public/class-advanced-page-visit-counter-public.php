@@ -1,5 +1,8 @@
 <?php
 
+if ( !defined( 'ABSPATH' ) ) {
+    exit;
+}
 /**
  * The public-facing functionality of the plugin.
  *
@@ -9,7 +12,7 @@
  * @package    Advanced_Page_Visit_Counter
  * @subpackage Advanced_Page_Visit_Counter/public
  */
-use  GeoIp2\Database\Reader ;
+use GeoIp2\Database\Reader;
 /**
  * The public-facing functionality of the plugin.
  *
@@ -20,8 +23,7 @@ use  GeoIp2\Database\Reader ;
  * @subpackage Advanced_Page_Visit_Counter/public
  * @author     Page Visit Counter <developer@pagevisitcounter.com>
  */
-class Advanced_Page_Visit_Counter_Public
-{
+class Advanced_Page_Visit_Counter_Public {
     /**
      * The ID of this plugin.
      *
@@ -29,7 +31,8 @@ class Advanced_Page_Visit_Counter_Public
      * @access   private
      * @var      string    $plugin_name    The ID of this plugin.
      */
-    private  $plugin_name ;
+    private $plugin_name;
+
     /**
      * The version of this plugin.
      *
@@ -37,8 +40,10 @@ class Advanced_Page_Visit_Counter_Public
      * @access   private
      * @var      string    $version    The current version of this plugin.
      */
-    private  $version ;
-    private  $migration ;
+    private $version;
+
+    private $migration;
+
     /**
      * Initialize the class and set its properties.
      *
@@ -46,21 +51,19 @@ class Advanced_Page_Visit_Counter_Public
      * @param      string    $plugin_name       The name of the plugin.
      * @param      string    $version    The version of this plugin.
      */
-    public function __construct( $plugin_name, $version )
-    {
+    public function __construct( $plugin_name, $version ) {
         $this->plugin_name = $plugin_name;
         $this->version = $version;
-        new Shortcode_API();
+        new APVC_Shortcode_API();
         $this->migration = new APVC_Migration();
     }
-    
+
     /**
      * Register the stylesheets for the public-facing side of the site.
      *
      * @since    1.0.0
      */
-    public function enqueue_styles()
-    {
+    public function enqueue_styles() {
         /**
          * This function is provided for demonstration purposes only.
          *
@@ -80,14 +83,13 @@ class Advanced_Page_Visit_Counter_Public
             'all'
         );
     }
-    
+
     /**
      * Register the JavaScript for the public-facing side of the site.
      *
      * @since    1.0.0
      */
-    public function enqueue_scripts()
-    {
+    public function enqueue_scripts() {
         /**
          * This function is provided for demonstration purposes only.
          *
@@ -102,30 +104,27 @@ class Advanced_Page_Visit_Counter_Public
         wp_enqueue_script(
             $this->plugin_name,
             plugin_dir_url( __FILE__ ) . 'js/advanced-page-visit-counter-public.js',
-            array( 'jquery' ),
+            array('jquery'),
             $this->version,
             false
         );
     }
-    
-    public function filter_starting_count_for_the_post( $count, $post_id )
-    {
+
+    public function filter_starting_count_for_the_post( $count, $post_id ) {
         return absint( $count ) + absint( ( get_post_meta( $post_id, 'apvc_starting_count', true ) ? get_post_meta( $post_id, 'apvc_starting_count', true ) : 0 ) );
     }
-    
-    public function register_rest_api_for_tracking()
-    {
+
+    public function register_rest_api_for_tracking() {
         register_rest_route( 'apvc', '/track_view', array(
             'methods'             => 'POST',
-            'callback'            => array( $this, 'track_view' ),
+            'callback'            => array($this, 'track_view'),
             'permission_callback' => function () {
-            return true;
-        },
+                return true;
+            },
         ) );
     }
-    
-    public function track_view( $request )
-    {
+
+    public function track_view( $request ) {
         $helpers = new APVC_Helper_Functions();
         /* check migration process is running or not		*/
         if ( $this->migration->is_migrating() ) {
@@ -157,13 +156,14 @@ class Advanced_Page_Visit_Counter_Public
         if ( $helpers::track_loggedin_users_only( absint( $user_id ) ) ) {
             return;
         }
-        $visitor = new APVC_Visitor( $ip_address, $user_agent );
-        $signature = md5( APVC_Salt::request_payload_salt() . json_encode( $request['rawData'] ) );
+        $visitor = new APVC_Visitor($ip_address, $user_agent);
+        $signature = self::sign_payload( $request['rawData'] );
         $campaign = array();
-        $referrer_url = wp_get_referer() ?? '';
-        
-        if ( $signature === $request['signature'] ) {
-            new APVC_Register_View(
+        $referrer_url = ( wp_get_referer() ? wp_get_referer() : '' );
+        // The page data was signed by this site when the page was rendered; reject anything else.
+        $sent_signature = ( isset( $request['signature'] ) ? (string) $request['signature'] : '' );
+        if ( is_array( $request['rawData'] ) && hash_equals( $signature, $sent_signature ) ) {
+            $view = new APVC_Register_View(
                 $request['rawData'],
                 $referrer_url,
                 $visitor,
@@ -171,31 +171,48 @@ class Advanced_Page_Visit_Counter_Public
                 null,
                 $user_device
             );
-            return new \WP_REST_Response( array(
+            /**
+             * Filters the answer sent back to the page after a view is recorded.
+             *
+             * @param array              $response Response data.
+             * @param APVC_Register_View $view     The recorded view.
+             */
+            $response = apply_filters( 'apvc_track_view_response', array(
                 'success' => true,
-            ), 200, array(
+            ), $view );
+            return new \WP_REST_Response($response, 200, array(
                 'X-APVC' => 'APVC',
-            ) );
-        } else {
-            return new \WP_REST_Response( array(
-                'success' => false,
-            ), 200, array(
-                'X-APVC' => 'APVC',
-            ) );
+            ));
         }
-    
+        return new \WP_REST_Response(array(
+            'success' => false,
+        ), 200, array(
+            'X-APVC' => 'APVC',
+        ));
     }
-    
-    public function add_tracking_scripts_to_footer()
-    {
-        
-        if ( isset( $_GET['a_camp'] ) && !empty($_GET['a_camp']) ) {
-            $full_url = APVC_Query::get_campaign_full_url( sanitize_text_field( $_GET['a_camp'] ) );
-            echo  '<script>window.location.replace("' . $full_url . '")</script>' ;
+
+    /**
+     * Sign the tracking payload so the REST endpoint only records data this site produced.
+     *
+     * @param mixed $raw_data Page data.
+     * @return string
+     */
+    private static function sign_payload( $raw_data ) {
+        return hash_hmac( 'sha256', wp_json_encode( $raw_data ), APVC_Salt::request_payload_salt() );
+    }
+
+    public function add_tracking_scripts_to_footer() {
+        // Campaign short links: ?a_camp=<code> sends the visitor on to the saved campaign URL.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public short link, read-only.
+        $campaign_code = ( isset( $_GET['a_camp'] ) ? sanitize_text_field( wp_unslash( $_GET['a_camp'] ) ) : '' );
+        if ( '' !== $campaign_code ) {
+            $full_url = APVC_Query::get_campaign_full_url( $campaign_code );
+            if ( !empty( $full_url ) ) {
+                wp_print_inline_script_tag( 'window.location.replace(' . wp_json_encode( esc_url_raw( $full_url ) ) . ');' );
+            }
         }
-        
         $saved_option = get_option( 'apvc_basic_settings', true );
-        if ( empty($saved_option['apvc_enable_counter']) ) {
+        if ( empty( $saved_option['apvc_enable_counter'] ) ) {
             return;
         }
         $rawData = array();
@@ -203,67 +220,47 @@ class Advanced_Page_Visit_Counter_Public
         if ( is_null( $current_page ) && !is_array( $current_page ) ) {
             return;
         }
-        $rawData['type'] = ( !empty($current_page['page_type']) ? $current_page['page_type'] : null );
+        $rawData['type'] = ( !empty( $current_page['page_type'] ) ? $current_page['page_type'] : null );
         if ( !is_null( $current_page['page_meta_key'] ) && !is_null( $current_page['page_meta_value'] ) ) {
             $rawData[$current_page['page_meta_key']] = $current_page['page_meta_value'];
         }
-        
         if ( is_user_logged_in() ) {
             $rawData['author_id'] = get_current_user_id();
         } else {
             $rawData['author_id'] = 0;
         }
-        
         $rawData['page'] = max( 1, get_query_var( 'paged' ) );
-        $validation_of_data = !empty($rawData);
-        
+        $validation_of_data = !empty( $rawData );
         if ( $validation_of_data ) {
             $data = array(
                 'rawData' => $rawData,
             );
-            $data['signature'] = md5( APVC_Salt::request_payload_salt() . json_encode( $data['rawData'] ) );
-            $url = get_rest_url() . 'apvc/track_view';
-            ?>
-
-            <script>
-                (function () {
-                    document.addEventListener("DOMContentLoaded", function (e) {
-                        if (document.hasOwnProperty("visibilityState") && document.visibilityState === "prerender") {
-                            return;
-                        }
-
-                        if (navigator.webdriver || /bot|crawler|spider|crawling/i.test(navigator.userAgent)) {
-                            return;
-                        }
-
-                        const params = location.search.slice(1).split('&').reduce((acc, s) => {
-                            const [k, v] = s.split('=')
-                            return Object.assign(acc, {[k]: v})
-                        }, {})
-
-                        const url = "<?php 
-            echo  $url ;
-            ?>"
-                        const body = {
-                            utm_source: params.utm_source,
-                            utm_medium: params.utm_medium,
-                            utm_campaign: params.utm_campaign,
-                            utm_term: params.utm_term,
-                            utm_content: params.utm_content,
-                            ...<?php 
-            echo  json_encode( $data ) ;
-            ?>
-                        }
-                        const xhr = new XMLHttpRequest()
-                        xhr.open("POST", url, true)
-                        xhr.setRequestHeader("Content-Type", "application/json;charset=UTF-8")
-                        xhr.send(JSON.stringify(body))
-                    })
-                })();
-            </script>
-			<?php 
+            $data['signature'] = self::sign_payload( $data['rawData'] );
+            $script = '(function () {
+	document.addEventListener("DOMContentLoaded", function () {
+		if (document.visibilityState === "prerender") { return; }
+		if (navigator.webdriver || /bot|crawler|spider|crawling/i.test(navigator.userAgent)) { return; }
+		var params = new URLSearchParams(location.search);
+		var body = Object.assign({
+			utm_source: params.get("utm_source"),
+			utm_medium: params.get("utm_medium"),
+			utm_campaign: params.get("utm_campaign"),
+			utm_term: params.get("utm_term"),
+			utm_content: params.get("utm_content")
+		}, ' . wp_json_encode( $data ) . ');
+		var xhr = new XMLHttpRequest();
+		xhr.open("POST", ' . wp_json_encode( esc_url_raw( rest_url( 'apvc/track_view' ) ) ) . ', true);
+		xhr.setRequestHeader("Content-Type", "application/json;charset=UTF-8");
+		xhr.onload = function () {
+			var detail = null;
+			try { detail = JSON.parse(xhr.responseText); } catch (e) {}
+			document.dispatchEvent(new CustomEvent("apvc:tracked", { detail: detail }));
+		};
+		xhr.send(JSON.stringify(body));
+	});
+})();';
+            wp_print_inline_script_tag( $script );
         }
-    
     }
 
 }

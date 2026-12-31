@@ -1,0 +1,72 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "apvc/site-stats",
+	"version": "11.0.1",
+	"title": "Site Stats",
+	"category": "widgets",
+	"icon": "chart-area",
+	"description": "Total views, visitors and today's views for the whole site.",
+	"keywords": [ "views", "visitors", "stats", "counter" ],
+	"textdomain": "advanced-page-visit-counter",
+	"attributes": {
+		"showViews": {
+			"type": "boolean",
+			"default": true
+		},
+		"showVisitors": {
+			"type": "boolean",
+			"default": true
+		},
+		"showToday": {
+			"type": "boolean",
+			"default": true
+		},
+		"viewsLabel": {
+			"type": "string",
+			"default": "Total views"
+		},
+		"visitorsLabel": {
+			"type": "string",
+			"default": "Visitors"
+		},
+		"todayLabel": {
+			"type": "string",
+			"default": "Views today"
+		},
+		"shortNumbers": {
+			"type": "boolean",
+			"default": false
+		},
+		"layout": {
+			"type": "string",
+			"enum": [ "row", "stack" ],
+			"default": "row"
+		}
+	},
+	"supports": {
+		"html": false,
+		"align": [ "wide", "full" ],
+		"color": {
+			"text": true,
+			"background": true
+		},
+		"typography": {
+			"fontSize": true,
+			"lineHeight": true
+		},
+		"spacing": {
+			"margin": true,
+			"padding": true
+		},
+		"__experimentalBorder": {
+			"color": true,
+			"radius": true,
+			"width": true,
+			"style": true
+		}
+	},
+	"editorScript": "file:./index.js",
+	"style": "file:./style-index.css",
+	"render": "file:./render.php"
+}

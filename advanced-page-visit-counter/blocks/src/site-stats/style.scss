@@ -1,0 +1,46 @@
+.apvc-site-stats {
+	box-sizing: border-box;
+
+	.apvc-site-stats__list {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1em 2em;
+		margin: 0;
+	}
+
+	.apvc-site-stats__item {
+		display: flex;
+		flex-direction: column-reverse;
+		gap: 0.1em;
+		min-width: 6em;
+	}
+
+	.apvc-site-stats__label {
+		margin: 0;
+		font-size: 0.85em;
+		opacity: 0.75;
+	}
+
+	.apvc-site-stats__value {
+		margin: 0;
+		font-size: 1.6em;
+		font-weight: 700;
+		line-height: 1.2;
+	}
+}
+
+.apvc-site-stats--stack .apvc-site-stats__list {
+	flex-direction: column;
+	gap: 0.6em;
+}
+
+.apvc-site-stats--stack .apvc-site-stats__item {
+	flex-direction: row;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 1em;
+}
+
+.apvc-site-stats--stack .apvc-site-stats__value {
+	font-size: 1.15em;
+}

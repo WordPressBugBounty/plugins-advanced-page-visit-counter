@@ -1,0 +1,81 @@
+// Ranked post list, shared by Popular Posts and Trending Now.
+.apvc-post-list {
+	box-sizing: border-box;
+
+	.apvc-post-list__heading {
+		margin: 0 0 0.75em;
+		font-size: 1.15em;
+		line-height: 1.3;
+	}
+
+	.apvc-post-list__items {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		counter-reset: apvc-rank;
+		display: flex;
+		flex-direction: column;
+		gap: 0.75em;
+	}
+
+	.apvc-post-list__item {
+		display: flex;
+		align-items: center;
+		gap: 0.75em;
+		margin: 0;
+		counter-increment: apvc-rank;
+	}
+
+	.apvc-post-list__items:not(.apvc-post-list__items--plain) .apvc-post-list__item::before {
+		content: counter(apvc-rank);
+		flex-shrink: 0;
+		min-width: 1.4em;
+		font-weight: 700;
+		font-size: 1.15em;
+		opacity: 0.7;
+	}
+
+	.apvc-post-list__thumb {
+		flex-shrink: 0;
+		width: 64px;
+		height: 44px;
+		object-fit: cover;
+		border-radius: 4px;
+	}
+
+	.apvc-post-list__thumb--empty {
+		display: block;
+		background: rgba(0, 0, 0, 0.06);
+	}
+
+	// Title and count share a line when there is room; the count wraps
+	// under the title in a narrow column.
+	.apvc-post-list__body {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.15em 1em;
+	}
+
+	.apvc-post-list__title {
+		flex: 1 1 12em;
+		min-width: 0;
+		font-weight: 500;
+		overflow-wrap: anywhere;
+	}
+
+	.apvc-post-list__meta {
+		flex-shrink: 0;
+		font-size: 0.85em;
+		opacity: 0.75;
+		white-space: nowrap;
+	}
+
+	.apvc-post-list__empty {
+		margin: 0;
+		opacity: 0.75;
+	}
+}

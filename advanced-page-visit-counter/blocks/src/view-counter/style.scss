@@ -1,0 +1,88 @@
+// .apvc-view-counter holds the layout; in the editor it sits inside the
+// block's wrapper, on the front end it is the wrapper.
+.wp-block-apvc-view-counter {
+	width: fit-content;
+	max-width: 100%;
+	box-sizing: border-box;
+
+	&.alignright {
+		margin-left: auto;
+	}
+
+	&.aligncenter {
+		margin-left: auto;
+		margin-right: auto;
+	}
+}
+
+.apvc-view-counter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5em;
+	line-height: 1.4;
+
+	.apvc-block-icon {
+		flex-shrink: 0;
+		width: 1.15em;
+		height: 1.15em;
+	}
+
+	strong {
+		font-weight: 700;
+	}
+
+	.apvc-view-counter__sep {
+		opacity: 0.6;
+	}
+}
+
+// Pill is the default style, which carries no class of its own.
+.wp-block-apvc-view-counter.is-style-pill,
+.wp-block-apvc-view-counter:not([class*="is-style-"]) {
+	padding: 0.45em 1em;
+	border-radius: 999px;
+
+	&:not(.has-background) {
+		background: #eef4fa;
+	}
+
+	&:not(.has-text-color) {
+		color: #135e96;
+	}
+}
+
+.wp-block-apvc-view-counter.is-style-card {
+	padding: 1em 1.25em;
+	border: 1px solid rgba(0, 0, 0, 0.12);
+	border-radius: 8px;
+}
+
+.is-style-card.apvc-view-counter,
+.is-style-card .apvc-view-counter {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0.15em;
+
+	strong {
+		display: block;
+		font-size: 1.6em;
+		line-height: 1.2;
+	}
+
+	.apvc-view-counter__sep {
+		display: none;
+	}
+}
+
+.apvc-block-loading {
+	display: flex;
+	justify-content: center;
+	padding: 8px;
+}
+
+// Block themes centre narrow blocks in the content column; start this one at
+// the column's left edge instead, like the text around it.
+.is-layout-constrained > .wp-block-apvc-view-counter:not(.alignleft):not(.aligncenter):not(.alignright):not(.alignwide):not(.alignfull) {
+	margin-left: max(0px, calc((100% - var(--wp--style--global--content-size)) / 2)) !important;
+}

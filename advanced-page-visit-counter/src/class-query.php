@@ -1,4 +1,19 @@
 <?php
+/**
+ * Database queries for Advanced Page Visit Counter.
+ *
+ * Every query runs against the plugin's own analytics tables, which have no
+ * WordPress API, so direct database calls are expected here. All values go
+ * through $wpdb->prepare(); table names use the %i identifier placeholder.
+ *
+ * @package Advanced_Page_Visit_Counter
+ */
+
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom analytics tables; results are cached by the callers (transients) where it matters.
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
 
 class APVC_Query {
 
@@ -18,115 +33,129 @@ class APVC_Query {
 	const CITIES              = 'cities';
 	const COUNTRIES           = 'countries';
 	const STATES              = 'states';
+	// Pro tables, named here so uninstall can drop them in the free build too.
+	const LINK_CLICKS = 'link_clicks';
+	const ENGAGEMENT  = 'engagement';
+	const GOALS       = 'goals';
 
 	public function __construct() {}
 
+	/**
+	 * Full table name for one of the class constants, or null for anything else.
+	 *
+	 * @param string $name   One of the table constants.
+	 * @param string $legacy 'yes' for the pre-9.0 table names without the apvc_ prefix.
+	 * @return string|null
+	 */
 	public static function get_table_name( string $name, string $legacy = 'no' ) {
 		global $wpdb;
-		$prefix     = $wpdb->prefix;
 		$reflection = new \ReflectionClass( static::class );
 		$constants  = $reflection->getConstants();
 
-		if ( in_array( $name, $constants ) && $legacy == 'no' ) {
-			return $prefix . 'apvc_' . $name;
-		} else if ( in_array( $name, $constants ) && $legacy == 'yes' ) {
-			return $prefix . $name;
-		} else {
+		if ( ! in_array( $name, $constants, true ) ) {
 			return null;
 		}
+		return ( 'yes' === $legacy ) ? $wpdb->prefix . $name : $wpdb->prefix . 'apvc_' . $name;
 	}
 
-	public static function create_country($user_data = array()) {
+	/**
+	 * The site's UTC offset as +HH:MM, for CONVERT_TZ().
+	 *
+	 * @return string
+	 */
+	public static function get_site_utc_offset() {
+		$seconds = wp_timezone()->getOffset( new \DateTime( 'now', new \DateTimeZone( 'UTC' ) ) );
+		$sign    = ( $seconds < 0 ) ? '-' : '+';
+		$seconds = abs( $seconds );
+		return sprintf( '%s%02d:%02d', $sign, floor( $seconds / 3600 ), floor( ( $seconds % 3600 ) / 60 ) );
+	}
+
+	public static function create_country( $user_data = array() ) {
 		global $wpdb;
-		$countries_table = self::get_table_name(self::COUNTRIES);
+		$table = self::get_table_name( self::COUNTRIES );
 
 		$existing = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT country_id FROM $countries_table WHERE country_code = %s AND country = %s AND continent = %s",
+				'SELECT country_id FROM %i WHERE country_code = %s AND country = %s AND continent = %s',
+				$table,
 				$user_data['country_code'],
 				$user_data['country'],
 				$user_data['continent']
 			)
 		);
-
-		if (!empty($existing)) {
+		if ( ! empty( $existing ) ) {
 			return $existing;
 		}
 
-		$countries_sql = $wpdb->prepare(
-			"INSERT INTO $countries_table (country_code, country, continent) VALUES (%s, %s, %s)",
-			$user_data['country_code'],
-			$user_data['country'],
-			$user_data['continent']
+		$wpdb->insert(
+			$table,
+			array(
+				// Strings, never NULL: the lookup above compares with '' when the location is unknown.
+				'country_code' => (string) $user_data['country_code'],
+				'country'      => (string) $user_data['country'],
+				'continent'    => (string) $user_data['continent'],
+			),
+			array( '%s', '%s', '%s' )
 		);
-
-		$wpdb->query($countries_sql);
 		return $wpdb->insert_id;
 	}
 
-	public static function create_city($user_data = array()) {
+	public static function create_city( $user_data = array() ) {
 		global $wpdb;
-		$cities_table = self::get_table_name(self::CITIES);
+		$table = self::get_table_name( self::CITIES );
 
 		$existing = $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT city_id FROM $cities_table WHERE city = %s",
-				$user_data['city']
-			)
+			$wpdb->prepare( 'SELECT city_id FROM %i WHERE city = %s', $table, $user_data['city'] )
 		);
-
-		if (!empty($existing)) {
+		if ( ! empty( $existing ) ) {
 			return $existing;
 		}
 
-		$cities_sql = $wpdb->prepare(
-			"INSERT INTO $cities_table (country_id, city) VALUES (%d, %s)",
-			$user_data['country_id'],
-			$user_data['city']
+		$wpdb->insert(
+			$table,
+			array(
+				'country_id' => $user_data['country_id'],
+				'city'       => (string) $user_data['city'],
+			),
+			array( '%d', '%s' )
 		);
-
-		$wpdb->query($cities_sql);
 		return $wpdb->insert_id;
 	}
 
-	public static function create_state($user_data = array()) {
+	public static function create_state( $user_data = array() ) {
 		global $wpdb;
-		$states_table = self::get_table_name(self::STATES);
+		$table = self::get_table_name( self::STATES );
 
 		$existing = $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT state_id FROM $states_table WHERE state_name = %s",
-				$user_data['state_name']
-			)
+			$wpdb->prepare( 'SELECT state_id FROM %i WHERE state_name = %s', $table, $user_data['state_name'] )
 		);
-
-		if (!empty($existing)) {
+		if ( ! empty( $existing ) ) {
 			return $existing;
 		}
 
-		$states_sql = $wpdb->prepare(
-			"INSERT INTO $states_table (country_id, state_name) VALUES (%d, %s)",
-			$user_data['country_id'],
-			$user_data['state_name']
+		$wpdb->insert(
+			$table,
+			array(
+				'country_id' => $user_data['country_id'],
+				'state_name' => (string) $user_data['state_name'],
+			),
+			array( '%d', '%s' )
 		);
-
-		$wpdb->query($states_sql);
 		return $wpdb->insert_id;
 	}
 
-	public static function create_visitor($user_data = array()) {
-		// Check if $user_data is null or not an array
-		if (is_null($user_data) || !is_array($user_data)) {
+	public static function create_visitor( $user_data = array() ) {
+		if ( ! is_array( $user_data ) ) {
 			return;
 		}
 
 		global $wpdb;
-		$visitors_table = self::get_table_name(self::VISITORS);
+		$table = self::get_table_name( self::VISITORS );
 
-		// Check if the visitor data already exists
 		$existing_count = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM $visitors_table WHERE visitor_id = %s AND country_code = %s AND city = %s AND subdivision = %s AND country = %s AND continent = %s AND site_id = %d",
+				'SELECT COUNT(*) FROM %i WHERE visitor_id = %s AND country_code = %s AND city = %s AND subdivision = %s AND country = %s AND continent = %s AND site_id = %d',
+				$table,
 				$user_data['visitor_id'],
 				$user_data['country_code'],
 				$user_data['city'],
@@ -136,106 +165,77 @@ class APVC_Query {
 				$user_data['site_id']
 			)
 		);
-
-		if ($existing_count > 0) {
-			// Data already exists, no need to insert again
+		if ( $existing_count > 0 ) {
 			return;
 		}
 
-		// Insert new visitor data
-		$visitor_sql = $wpdb->prepare(
-			"INSERT INTO $visitors_table (visitor_id, country_code, city, subdivision, country, continent, site_id) VALUES (%s, %s, %s, %s, %s, %s, %d)",
-			$user_data['visitor_id'],
-			$user_data['country_code'],
-			$user_data['city'],
-			$user_data['subdivision'],
-			$user_data['country'],
-			$user_data['continent'],
-			$user_data['site_id']
+		$wpdb->insert(
+			$table,
+			array(
+				'visitor_id'   => $user_data['visitor_id'],
+				// Strings, never NULL: the lookup above compares with '' when the location is unknown.
+				'country_code' => (string) $user_data['country_code'],
+				'city'         => $user_data['city'],
+				'subdivision'  => $user_data['subdivision'],
+				'country'      => (string) $user_data['country'],
+				'continent'    => (string) $user_data['continent'],
+				'site_id'      => $user_data['site_id'],
+			),
+			array( '%s', '%s', '%s', '%s', '%s', '%s', '%d' )
 		);
-
-		$wpdb->query($visitor_sql);
-
 		return $wpdb->insert_id;
 	}
 
-
 	/**
-	 * Get the most recent user session ID for a specific visitor within the last 30 minutes.
+	 * The visitor's most recent session ID from the last 30 minutes.
 	 *
-	 * @param string $visitor_id The unique identifier of the visitor.
-	 *
-	 * @return string|null The ID of the most recent user session within the last 30 minutes, or null if $visitor_id is not valid.
+	 * @param string $visitor_id Visitor identifier.
+	 * @return string|null
 	 */
-	public static function get_current_user_session($visitor_id) {
-		// Check if $visitor_id is null
-		if (is_null($visitor_id)) {
+	public static function get_current_user_session( $visitor_id ) {
+		if ( is_null( $visitor_id ) ) {
 			return null;
 		}
 
 		global $wpdb;
-		$sessions_table = self::get_table_name(self::SESSIONS);
-
-		// Query to retrieve the most recent user session ID within the last 30 minutes
-		$existing_data = $wpdb->prepare(
-			"SELECT user_session_id FROM $sessions_table WHERE visitor_id = %s AND created_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 MINUTE) ORDER BY created_at DESC LIMIT 1",
-			$visitor_id
+		return $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT user_session_id FROM %i WHERE visitor_id = %s AND created_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 MINUTE) ORDER BY created_at DESC LIMIT 1',
+				self::get_table_name( self::SESSIONS ),
+				$visitor_id
+			)
 		);
-
-		// Execute the query and return the result
-		return $wpdb->get_var($existing_data);
 	}
-
 
 	/**
-	 * Create a new user session record in the database.
+	 * Create a user session row.
 	 *
-	 * @param array $args An associative array containing user session data:
-	 *                    - 'visitor_id' (string): The unique identifier of the visitor.
-	 *                    - 'referrer_id' (string): The identifier of the referrer (if applicable).
-	 *                    - 'campaign_id' (string): The identifier of the campaign (if applicable).
-	 *                    - 'created_at' (string): The timestamp when the session was created.
-	 *                    - 'device_type' (string): The type of the user's device (e.g., mobile, desktop).
-	 *                    - 'device_os' (string): The operating system of the user's device.
-	 *                    - 'device_browser' (string): The user's browser.
-	 *                    - 'device_browser_ver' (string): The version of the user's browser.
-	 *                    - 'city_id' (int): The ID of the city associated with the session.
-	 *                    - 'state_id' (int): The ID of the state/province associated with the session.
-	 *                    - 'country_id' (int): The ID of the country associated with the session.
-	 *                    - 'site_id' (int): The ID of the site associated with the session.
-	 *                    - 'ended_at' (string): The timestamp when the session ended (if applicable).
-	 *
-	 * @return int|null The ID of the newly created user session record, or null if the input data is not valid.
+	 * @param array $args Session fields.
+	 * @return int The new session ID.
 	 */
-	public static function create_user_session($args) {
+	public static function create_user_session( $args ) {
 		global $wpdb;
-		$sessions_table = self::get_table_name(self::SESSIONS);
-
-		// Prepare the SQL statement for inserting a new user session
-		$session_sql = $wpdb->prepare(
-			"INSERT INTO $sessions_table (visitor_id, referrer_id, campaign_id, created_at, device_type, device_os, device_browser, device_browser_ver, city_id, state_id, country_id, site_id, session_ended_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %d, %d, %d, %d, %s)",
-			$args['visitor_id'],
-			$args['referrer_id'],
-			$args['campaign_id'],
-			$args['created_at'],
-			$args['device_type'],
-			$args['device_os'],
-			$args['device_browser'],
-			$args['device_browser_ver'],
-			$args['city_id'],
-			$args['state_id'],
-			$args['country_id'],
-			$args['site_id'],
-			$args['ended_at']
+		$wpdb->insert(
+			self::get_table_name( self::SESSIONS ),
+			array(
+				'visitor_id'         => $args['visitor_id'],
+				'referrer_id'        => $args['referrer_id'],
+				'campaign_id'        => $args['campaign_id'],
+				'created_at'         => $args['created_at'],
+				'device_type'        => $args['device_type'],
+				'device_os'          => $args['device_os'],
+				'device_browser'     => $args['device_browser'],
+				'device_browser_ver' => $args['device_browser_ver'],
+				'city_id'            => $args['city_id'],
+				'state_id'           => $args['state_id'],
+				'country_id'         => $args['country_id'],
+				'site_id'            => $args['site_id'],
+				'session_ended_at'   => $args['ended_at'],
+			),
+			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%d', '%d', '%s' )
 		);
-
-		// Execute the SQL query to insert the user session data
-		$wpdb->query($session_sql);
-
-		// Return the ID of the newly created user session record
 		return $wpdb->insert_id;
 	}
-
 
 	public static function get_view_count( $post_id ) {
 		if ( is_null( $post_id ) ) {
@@ -243,14 +243,10 @@ class APVC_Query {
 		}
 
 		global $wpdb;
-		$views_table = self::get_table_name( self::VIEWS_DATA );
-		$viewCount   = $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT views FROM $views_table WHERE singular_id = %d",
-				$post_id
-			)
+		$count = $wpdb->get_var(
+			$wpdb->prepare( 'SELECT views FROM %i WHERE singular_id = %d', self::get_table_name( self::VIEWS_DATA ), $post_id )
 		);
-		return $viewCount ? $viewCount : 0;
+		return $count ? $count : 0;
 	}
 
 	public static function create_referrer( $domain_name ) {
@@ -259,12 +255,7 @@ class APVC_Query {
 		}
 
 		global $wpdb;
-		$referrers_table = self::get_table_name( self::REFERRERS );
-		$referrers_sql   = $wpdb->prepare(
-			'INSERT INTO ' . $referrers_table . ' (domain_name) VALUES ( %s )',
-			$domain_name
-		);
-		$wpdb->query( $referrers_sql );
+		$wpdb->insert( self::get_table_name( self::REFERRERS ), array( 'domain_name' => $domain_name ), array( '%s' ) );
 		return $wpdb->insert_id;
 	}
 
@@ -274,12 +265,9 @@ class APVC_Query {
 		}
 
 		global $wpdb;
-		$referrers_table = self::get_table_name( self::REFERRERS );
-		$existing_data   = $wpdb->prepare(
-			"SELECT id FROM $referrers_table WHERE domain_name = %s LIMIT 1",
-			$domain_name
+		return $wpdb->get_row(
+			$wpdb->prepare( 'SELECT id FROM %i WHERE domain_name = %s LIMIT 1', self::get_table_name( self::REFERRERS ), $domain_name )
 		);
-		return $wpdb->get_row( $existing_data );
 	}
 
 	public static function create_view( $args ) {
@@ -291,29 +279,30 @@ class APVC_Query {
 		$views_table      = self::get_table_name( self::VIEWS );
 		$views_data_table = self::get_table_name( self::VIEWS_DATA );
 
-		$views_sql = $wpdb->prepare(
-			'INSERT INTO ' . $views_table . ' (page_id, viewed_at, page, user_session_id) VALUES ( %s, %s, %s, %s )',
-			$args['page_id'],
-			$args['viewed_at'],
-			$args['page'],
-			$args['user_session_id']
+		$wpdb->insert(
+			$views_table,
+			array(
+				'page_id'         => $args['page_id'],
+				'viewed_at'       => $args['viewed_at'],
+				'page'            => $args['page'],
+				'user_session_id' => $args['user_session_id'],
+			),
+			array( '%s', '%s', '%s', '%s' )
 		);
-		$wpdb->query( $views_sql );
+		$view_id = $wpdb->insert_id;
 
-		$views_sql      = $wpdb->prepare(
-			'SELECT COUNT(*) FROM `' . $views_table . '` WHERE `page_id` = %d',
-			$args['page_id']
+		$count = $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE page_id = %d', $views_table, $args['page_id'] )
 		);
-		$existing_count = $wpdb->get_var( $views_sql );
-		$wpdb->query(
-			$wpdb->prepare(
-				"UPDATE $views_data_table SET views = %d WHERE singular_id = %d",
-				absint( $existing_count ),
-				$args['page_id']
-			)
+		$wpdb->update(
+			$views_data_table,
+			array( 'views' => absint( $count ) ),
+			array( 'singular_id' => $args['page_id'] ),
+			array( '%d' ),
+			array( '%d' )
 		);
 
-		return $wpdb->insert_id;
+		return $view_id;
 	}
 
 	public static function get_dashboard_data( $args ) {
@@ -326,178 +315,138 @@ class APVC_Query {
 		return empty( $end_date ) ? new \DateTime() : new \DateTime( $end_date );
 	}
 
-	public static function get_yearly_stats_query( $start_date = '', $end_date = '' ) {
+	/**
+	 * Views between two dates.
+	 *
+	 * @param \DateTime $from Start.
+	 * @param \DateTime $to   End.
+	 * @return int
+	 */
+	private static function count_views_between( $from, $to ) {
 		global $wpdb;
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE viewed_at BETWEEN %s AND %s',
+				self::get_table_name( self::VIEWS ),
+				$from->format( APVC_DATE_FORMAT ),
+				$to->format( APVC_DATE_FORMAT )
+			)
+		);
+	}
 
-		if( empty( $start_date ) ){
-			$start_date = new DateTime();
-			$start_date->setDate($start_date->format('Y'), 1, 1);
-			$old_date = new DateTime();
-			$old_date->setDate($start_date->format('Y'), 1, 1);
-			$old_date->modify('-1 year');
+	/**
+	 * Current vs previous period, formatted for the dashboard cards.
+	 *
+	 * @param int $current  Views in the current period.
+	 * @param int $previous Views in the previous period.
+	 * @return array
+	 */
+	private static function compare_periods( $current, $previous ) {
+		$difference = $current - $previous;
+		return array(
+			'current'    => APVC_Admin_Helpers::filter_count_format( $current ),
+			'previous'   => APVC_Admin_Helpers::filter_count_format( $previous ),
+			'status'     => ( $difference <= -1 ) ? 'neg' : 'pos',
+			'difference' => APVC_Admin_Helpers::filter_count_format( $difference ),
+		);
+	}
+
+	public static function get_yearly_stats_query( $start_date = '', $end_date = '' ) {
+		if ( empty( $start_date ) ) {
+			$start_date = new \DateTime();
+			$start_date->setDate( (int) $start_date->format( 'Y' ), 1, 1 );
 		}
-		$end_date   = self::get_end_date( $end_date );
+		$old_date = clone $start_date;
+		$old_date->modify( '-1 year' );
 
 		$start_date = APVC_Timezone_Helpers::start_of_locale_day( $start_date );
-		$end_date   = APVC_Timezone_Helpers::end_of_locale_day( $end_date );
+		$end_date   = APVC_Timezone_Helpers::end_of_locale_day( self::get_end_date( $end_date ) );
 
-		$views_data    = self::get_table_name( self::VIEWS );
-		$current = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) as views FROM $views_data WHERE viewed_at BETWEEN %s AND %s",
-			$start_date->format( APVC_DATE_FORMAT ),
-			$end_date->format( APVC_DATE_FORMAT )
-		) );
-
-		$previous = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) as views FROM $views_data WHERE viewed_at BETWEEN %s AND %s",
-			$old_date->format( APVC_DATE_FORMAT ),
-			$start_date->format( APVC_DATE_FORMAT )
-		) );
-
-		$difference =  $current - $previous;
-		if( $difference <= -1 ){
-			$status = 'neg';
-		} else {
-			$status = 'pos';
-		}
-		return [ 'current' => APVC_Admin_Helpers::filter_count_format($current), 'previous' => APVC_Admin_Helpers::filter_count_format($previous), 'status' => $status, 'difference' => APVC_Admin_Helpers::filter_count_format($difference) ];
+		return self::compare_periods(
+			self::count_views_between( $start_date, $end_date ),
+			self::count_views_between( $old_date, $start_date )
+		);
 	}
 
 	public static function get_monthly_stats_query( $start_date = '', $end_date = '' ) {
-		global $wpdb;
-
-		if( empty( $start_date ) ){
-			$start_date = new DateTime( 'first day of this month 00:00:00' );
-			$old_date = new DateTime( 'first day of last month 00:00:00' );
+		if ( empty( $start_date ) ) {
+			$start_date = new \DateTime( 'first day of this month 00:00:00' );
 		}
-		$end_date   = self::get_end_date( $end_date );
+		$old_date = clone $start_date;
+		$old_date->modify( '-1 month' );
 
 		$start_date = APVC_Timezone_Helpers::start_of_locale_day( $start_date );
-		$end_date   = APVC_Timezone_Helpers::end_of_locale_day( $end_date );
+		$end_date   = APVC_Timezone_Helpers::end_of_locale_day( self::get_end_date( $end_date ) );
 
-		$views_data    = self::get_table_name( self::VIEWS );
-		$current = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) as views FROM $views_data WHERE viewed_at BETWEEN %s AND %s",
-			$start_date->format( APVC_DATE_FORMAT ),
-			$end_date->format( APVC_DATE_FORMAT )
-		) );
-
-		$previous = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) as views FROM $views_data WHERE viewed_at BETWEEN %s AND %s",
-			$old_date->format( APVC_DATE_FORMAT ),
-			$start_date->format( APVC_DATE_FORMAT )
-		) );
-
-		$difference =  $current - $previous;
-		if( $difference <= -1 ){
-			$status = 'neg';
-		} else {
-			$status = 'pos';
-		}
-
-		return [ 'current' => APVC_Admin_Helpers::filter_count_format($current), 'previous' => APVC_Admin_Helpers::filter_count_format($previous), 'status' => $status, 'difference' => APVC_Admin_Helpers::filter_count_format($difference) ];
+		return self::compare_periods(
+			self::count_views_between( $start_date, $end_date ),
+			self::count_views_between( $old_date, $start_date )
+		);
 	}
 
 	public static function get_weekly_stats_query( $start_date = '', $end_date = '' ) {
-		global $wpdb;
 		$first_day_of_the_week = APVC_Timezone_Helpers::get_wp_day_name( get_option( 'start_of_week', true ) );
 
-		$start_date            = empty( $start_date ) ? new \DateTime( $first_day_of_the_week . ' last week 00:00:00' ) : $start_date;
-		$end_date              = self::get_end_date( $end_date );
-		$old_date = new DateTime( $first_day_of_the_week.' last week 00:00:00' );
-		$old_date->modify('-1 week');
+		$start_date = empty( $start_date ) ? new \DateTime( $first_day_of_the_week . ' last week 00:00:00' ) : $start_date;
+		$old_date   = new \DateTime( $first_day_of_the_week . ' last week 00:00:00' );
+		$old_date->modify( '-1 week' );
 
 		$start_date = APVC_Timezone_Helpers::start_of_locale_day( $start_date );
-		$end_date   = APVC_Timezone_Helpers::end_of_locale_day( $end_date );
+		$end_date   = APVC_Timezone_Helpers::end_of_locale_day( self::get_end_date( $end_date ) );
 
-		$views_data    = self::get_table_name( self::VIEWS );
-		$current = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) as views FROM $views_data WHERE viewed_at BETWEEN %s AND %s",
-			$start_date->format( APVC_DATE_FORMAT ),
-			$end_date->format( APVC_DATE_FORMAT )
-		) );
-
-		$previous = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) as views FROM $views_data WHERE viewed_at BETWEEN %s AND %s",
-			$old_date->format( APVC_DATE_FORMAT ),
-			$start_date->format( APVC_DATE_FORMAT )
-		) );
-
-		$difference =  $current - $previous;
-		if( $difference <= -1 ){
-			$status = 'neg';
-		} else {
-			$status = 'pos';
-		}
-
-		return [ 'current' => APVC_Admin_Helpers::filter_count_format($current), 'previous' => APVC_Admin_Helpers::filter_count_format($previous), 'status' => $status, 'difference' => APVC_Admin_Helpers::filter_count_format($difference) ];
+		return self::compare_periods(
+			self::count_views_between( $start_date, $end_date ),
+			self::count_views_between( $old_date, $start_date )
+		);
 	}
 
 	public static function get_daily_stats_query( $start_date = '', $end_date = '' ) {
-		global $wpdb;
-
-		$start_date_bs =  new \DateTime( 'today 00:00:00' );
-		$end_date_bs   = self::get_end_date( $end_date );
-
-		$old_date = new DateTime( 'yesterday' );
-		$old_start_date = new DateTime( 'yesterday 23:59:59' );
-
-		$start_date = APVC_Timezone_Helpers::start_of_locale_day( $start_date_bs );
-		$end_date   = APVC_Timezone_Helpers::end_of_locale_day( $end_date_bs );
+		$start_date = APVC_Timezone_Helpers::start_of_locale_day( new \DateTime( 'today 00:00:00' ) );
+		$end_date   = APVC_Timezone_Helpers::end_of_locale_day( self::get_end_date( $end_date ) );
 		$start_date->setTime( 0, 0, 0 );
 
-		$views_data    = self::get_table_name( self::VIEWS );
-		$current = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM $views_data WHERE viewed_at BETWEEN %s AND %s",
-			$start_date->format( APVC_DATE_FORMAT ),
-			$end_date->format( APVC_DATE_FORMAT )
-		) );
-
-		$previous = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM $views_data WHERE viewed_at BETWEEN %s AND %s",
-			$old_date->format( APVC_DATE_FORMAT ),
-			$old_start_date->format( APVC_DATE_FORMAT )
-		) );
-
-		$difference =  $current - $previous;
-		if( $difference <= -1 ){
-			$status = 'neg';
-		} else {
-			$status = 'pos';
-		}
-		return [ 'current' => APVC_Admin_Helpers::filter_count_format($current), 'previous' => APVC_Admin_Helpers::filter_count_format($previous), 'status' => $status, 'difference' => APVC_Admin_Helpers::filter_count_format($difference) ];
+		return self::compare_periods(
+			self::count_views_between( $start_date, $end_date ),
+			self::count_views_between( new \DateTime( 'yesterday' ), new \DateTime( 'yesterday 23:59:59' ) )
+		);
 	}
 
-
+	/**
+	 * Daily views, visitors and sessions for a date range.
+	 *
+	 * @param string $start_date Start date (Y-m-d) or empty for the last 30 days.
+	 * @param string $end_date   End date or empty for today.
+	 * @param string $type       'refer' to count only sessions that came from a referrer.
+	 * @return array
+	 */
 	public static function get_all_states_with_range( $start_date = '', $end_date = '', $type = '' ) {
 		global $wpdb;
 
 		$start_date_bs = empty( $start_date ) ? new \DateTime( '-30 days 00:00:00' ) : new \DateTime( $start_date );
-		$end_date_bs   = self::get_end_date( $end_date );
+		$start_date    = APVC_Timezone_Helpers::start_of_locale_day( $start_date_bs );
+		$end_date      = APVC_Timezone_Helpers::end_of_locale_day( self::get_end_date( $end_date ) );
+		$offset        = self::get_site_utc_offset();
 
-		$start_date = APVC_Timezone_Helpers::start_of_locale_day( $start_date_bs );
-		$end_date   = APVC_Timezone_Helpers::end_of_locale_day( $end_date_bs );
-
-		$views_data = self::get_table_name( self::VIEWS );
-		$sessions   = self::get_table_name( self::SESSIONS );
-		$users      = self::get_table_name( self::VISITORS );
-
-		if ( 'refer' === $type ) {
-			$existing_data = $wpdb->prepare(
-				"SELECT DATE_FORMAT(CONVERT_TZ(views.viewed_at, '+00:00', '+05:30'), '%e/%m') as date, COUNT(*) as views, COUNT(DISTINCT sessions.visitor_id) as visitors, COUNT(DISTINCT sessions.visitor_id) as unq_visitors, COUNT(DISTINCT sessions.user_session_id) as sessions FROM $views_data AS views LEFT JOIN $sessions AS sessions ON views.user_session_id = sessions.user_session_id WHERE views.viewed_at BETWEEN %s AND %s  AND (1 = 1 OR views.page_id IN ('0') ) AND sessions.country_id IS NOT NULL AND sessions.referrer_id != 0 GROUP BY DATE(CONVERT_TZ(views.viewed_at, '+00:00', '+05:30'))",
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT DATE_FORMAT(CONVERT_TZ(views.viewed_at, '+00:00', %s), %s) AS date, COUNT(*) AS views, COUNT(DISTINCT sessions.visitor_id) AS visitors, COUNT(DISTINCT sessions.visitor_id) AS unq_visitors, COUNT(DISTINCT sessions.user_session_id) AS sessions
+				FROM %i AS views
+				LEFT JOIN %i AS sessions ON views.user_session_id = sessions.user_session_id
+				WHERE views.viewed_at BETWEEN %s AND %s
+				AND sessions.country_id IS NOT NULL
+				AND ( %d = 0 OR sessions.referrer_id != 0 )
+				GROUP BY DATE(CONVERT_TZ(views.viewed_at, '+00:00', %s))",
+				$offset,
+				'%e/%m',
+				self::get_table_name( self::VIEWS ),
+				self::get_table_name( self::SESSIONS ),
 				$start_date->format( APVC_DATE_FORMAT ),
-				$end_date->format( APVC_DATE_FORMAT )
-			);
-			return $wpdb->get_results( $existing_data, ARRAY_A );
-		}
-
-		$existing_data = $wpdb->prepare(
-			"SELECT DATE_FORMAT(CONVERT_TZ(views.viewed_at, '+00:00', '+05:30'), '%e/%m') as date, COUNT(*) as views, COUNT(DISTINCT sessions.visitor_id) as visitors, COUNT(DISTINCT sessions.visitor_id) as unq_visitors, COUNT(DISTINCT sessions.user_session_id) as sessions FROM $views_data AS views LEFT JOIN $sessions AS sessions ON views.user_session_id = sessions.user_session_id WHERE views.viewed_at BETWEEN %s AND %s  AND (1 = 1 OR views.page_id IN ('0') ) AND sessions.country_id IS NOT NULL GROUP BY DATE(CONVERT_TZ(views.viewed_at, '+00:00', '+05:30'))",
-			$start_date->format( APVC_DATE_FORMAT ),
-			$end_date->format( APVC_DATE_FORMAT )
+				$end_date->format( APVC_DATE_FORMAT ),
+				( 'refer' === $type ) ? 1 : 0,
+				$offset
+			),
+			ARRAY_A
 		);
-
-		return $wpdb->get_results( $existing_data, ARRAY_A );
 	}
 
 	public static function get_dashboard_visitors_with_range_by_field( $field = '', $start_data = '', $end_date = '', $type = 'dashboard' ) {
@@ -506,250 +455,241 @@ class APVC_Query {
 
 	public static function get_dashboard_list_posts( $limit, $args = array() ) {
 		global $wpdb;
-		$views_data_table = self::get_table_name( self::VIEWS_DATA );
-		$sessions_table   = self::get_table_name( self::SESSIONS );
-		if ( isset( $args['post_type'] ) ) {
-			$conditions = " WHERE stored_type = '" . $args['post_type'] . "'";
-		} else {
-			$conditions = '';
-		}
+		$post_type = isset( $args['post_type'] ) ? sanitize_key( $args['post_type'] ) : '';
+
 		return $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT * FROM ' . $views_data_table . ' ' . $conditions . ' ORDER BY views DESC LIMIT %d',
-				$limit
+				"SELECT * FROM %i WHERE ( %s = '' OR stored_type = %s ) ORDER BY views DESC LIMIT %d",
+				self::get_table_name( self::VIEWS_DATA ),
+				$post_type,
+				$post_type,
+				absint( $limit )
 			)
 		);
 	}
 
-	public static function get_dashboard_list_posts_with_pagination( $limit, $page, $args = array() ) {
+	/**
+	 * One page of the top-content report.
+	 *
+	 * @param int   $offset   Rows to skip (sent by the admin script as "limit").
+	 * @param int   $per_page Rows to return.
+	 * @param array $args     Optional post_type filter.
+	 * @return array
+	 */
+	public static function get_dashboard_list_posts_with_pagination( $offset, $per_page, $args = array() ) {
 		global $wpdb;
-		$views_data_table = self::get_table_name( self::VIEWS_DATA );
-		$views_data_table = self::get_table_name( self::VIEWS_DATA );
+		$post_type = ! empty( $args['post_type'] ) ? sanitize_key( $args['post_type'] ) : '';
 
-
-		if ( !empty( $args['post_type'] ) ) {
-			$conditions = " WHERE stored_type = '" . $args['post_type'] . "'";
-		} else {
-			$conditions = '';
-		}
-
-		$lists = $wpdb->get_results( $wpdb->prepare(
-					'SELECT * FROM ' . $views_data_table . ' ' . $conditions . ' ORDER BY views DESC LIMIT %d OFFSET %d',
-					$page,
-					$limit
-				)
+		$lists = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM %i WHERE ( %s = '' OR stored_type = %s ) ORDER BY views DESC LIMIT %d OFFSET %d",
+				self::get_table_name( self::VIEWS_DATA ),
+				$post_type,
+				$post_type,
+				absint( $per_page ),
+				absint( $offset )
+			)
 		);
 
 		$final_array = array();
-		$index = 0;
-		foreach( $lists as $list ){
-			$final_array[ $index ]['id'] = $list->id;
-			$final_array[ $index ]['views'] = APVC_Admin_Helpers::filter_count_format( $list->views );;
-			$final_array[ $index ]['stored_title'] = $list->stored_title;
-			$final_array[ $index ]['singular_id'] = $list->singular_id;
-			$final_array[ $index ]['stored_url'] = $list->stored_url;
-			$final_array[ $index ]['stored_type_label'] = $list->stored_type_label;
-			$final_array[ $index ]['starting_count'] = APVC_Admin_Helpers::filter_count_format( APVC_Query::get_starting_count( $list->singular_id ) );;
-			$final_array[ $index ]['user_sessions'] = APVC_Admin_Helpers::filter_count_format( APVC_Query::get_post_total_sessions( $list->singular_id ) );
-			$index++;
+		foreach ( $lists as $list ) {
+			$final_array[] = array(
+				'id'                => $list->id,
+				'views'             => APVC_Admin_Helpers::filter_count_format( $list->views ),
+				'stored_title'      => $list->stored_title,
+				'singular_id'       => $list->singular_id,
+				'stored_url'        => $list->stored_url,
+				'stored_type_label' => $list->stored_type_label,
+				'starting_count'    => APVC_Admin_Helpers::filter_count_format( self::get_starting_count( $list->singular_id ) ),
+				'user_sessions'     => APVC_Admin_Helpers::filter_count_format( self::get_post_total_sessions( $list->singular_id ) ),
+			);
 		}
 		return $final_array;
 	}
 
 	public static function get_post_total_sessions( $page_id ) {
 		global $wpdb;
-		$views_table = self::get_table_name( self::VIEWS );
 		return $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(DISTINCT user_session_id) FROM %i WHERE page_id = %d', self::get_table_name( self::VIEWS ), $page_id )
+		);
+	}
+
+	/**
+	 * Clean the optional report filters.
+	 *
+	 * @param array $args Raw filters.
+	 * @return array Values for the static WHERE clause; empty strings mean "no filter".
+	 */
+	private static function report_filters( $args ) {
+		$has_range = ! empty( $args['startDate'] ) && ! empty( $args['endDate'] );
+		return array(
+			'has_range'   => $has_range ? 1 : 0,
+			'start'       => $has_range ? sanitize_text_field( $args['startDate'] ) . ' 00:00:00' : '1970-01-01 00:00:00',
+			'end'         => $has_range ? sanitize_text_field( $args['endDate'] ) . ' 23:59:59' : '9999-12-31 23:59:59',
+			'device_type' => ! empty( $args['device_type'] ) ? sanitize_text_field( $args['device_type'] ) : '',
+			'device_os'   => ! empty( $args['device_os'] ) ? sanitize_text_field( $args['device_os'] ) : '',
+			'device_br'   => ! empty( $args['device_br'] ) ? sanitize_text_field( $args['device_br'] ) : '',
+		);
+	}
+
+	/**
+	 * Views of one page with session and location details.
+	 *
+	 * @param int   $p_id     Page ID.
+	 * @param int   $per_page Rows to return.
+	 * @param int   $offset   Rows to skip.
+	 * @param array $args     Optional filters.
+	 * @param bool  $sessions_required INNER (true) or LEFT (false) join on sessions.
+	 * @return array
+	 */
+	private static function detailed_report_rows( $p_id, $per_page, $offset, $args, $sessions_required ) {
+		global $wpdb;
+		$f = self::report_filters( $args );
+
+		$sql = 'SELECT * FROM %i AS v
+			INNER JOIN %i AS vd ON v.page_id = vd.singular_id
+			' . ( $sessions_required ? 'INNER' : 'LEFT' ) . ' JOIN %i AS s ON v.user_session_id = s.user_session_id
+			LEFT JOIN %i AS ci ON s.city_id = ci.city_id
+			LEFT JOIN %i AS st ON s.state_id = st.state_id
+			LEFT JOIN %i AS co ON s.country_id = co.country_id
+			WHERE v.page_id = %d
+			AND ( %d = 0 OR v.viewed_at BETWEEN %s AND %s )
+			AND ( %s = \'\' OR s.device_type = %s )
+			AND ( %s = \'\' OR s.device_os = %s )
+			AND ( %s = \'\' OR s.device_browser = %s )
+			ORDER BY v.viewed_at DESC LIMIT %d OFFSET %d';
+
+		return $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT COUNT(DISTINCT(user_session_id)) FROM ' . $views_table . ' WHERE `page_id` = %d ',
-				$page_id
+				$sql, // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Fixed SQL; only INNER/LEFT is chosen in code, every value is a placeholder.
+				self::get_table_name( self::VIEWS ),
+				self::get_table_name( self::VIEWS_DATA ),
+				self::get_table_name( self::SESSIONS ),
+				self::get_table_name( self::CITIES ),
+				self::get_table_name( self::STATES ),
+				self::get_table_name( self::COUNTRIES ),
+				absint( $p_id ),
+				$f['has_range'],
+				$f['start'],
+				$f['end'],
+				$f['device_type'],
+				$f['device_type'],
+				$f['device_os'],
+				$f['device_os'],
+				$f['device_br'],
+				$f['device_br'],
+				absint( $per_page ),
+				absint( $offset )
 			)
 		);
 	}
 
 	public static function get_detailed_reports( $args, $limit ) {
-		global $wpdb;
-		$views            = self::get_table_name( self::VIEWS );
-		$views_data_table = self::get_table_name( self::VIEWS_DATA );
-		$user_sessions    = self::get_table_name( self::SESSIONS );
-		$cities           = self::get_table_name( self::CITIES );
-		$states           = self::get_table_name( self::STATES );
-		$countries        = self::get_table_name( self::COUNTRIES );
-
-		$condition      = '';
-		$spread         = array();
-		$spread['p_id'] = $args['p_id'];
-
-		if ( isset( $args['startDate'] ) && isset( $args['endDate'] ) && ! empty( $args['startDate'] ) ) {
-			$condition           .= ' AND ( ' . $views . '.viewed_at BETWEEN %s AND %s ) ';
-			$spread['startDate'] = $args['startDate'] . ' 00:00:00';
-			$spread['endDate']   = $args['endDate'] . ' 23:59:59';
-		}
-		if ( isset( $args['device_type'] ) && ! empty( $args['device_type'] ) ) {
-			$condition             .= ' AND ' . $user_sessions . '.device_type = %s ';
-			$spread['device_type'] = $args['device_type'];
-		}
-		if ( isset( $args['device_os'] ) && ! empty( $args['device_os'] ) ) {
-			$condition           .= ' AND ' . $user_sessions . '.device_os = %s ';
-			$spread['device_os'] = $args['device_os'];
-		}
-		if ( isset( $args['device_br'] ) && ! empty( $args['device_br'] ) ) {
-			$condition           .= ' AND ' . $user_sessions . '.device_browser = %s ';
-			$spread['device_br'] = $args['device_br'];
-		}
-		$spread['limit'] = $limit;
-
-		$query = $wpdb->prepare(
-			'SELECT * FROM ' . $views . ' INNER JOIN ' . $views_data_table . ' ON ' . $views . '.page_id = ' . $views_data_table . '.singular_id LEFT JOIN ' . $user_sessions . ' ON ' . $views . '.user_session_id = ' . $user_sessions . '.user_session_id LEFT JOIN ' . $cities . ' ON ' . $user_sessions . '.city_id = ' . $cities . '.city_id LEFT JOIN ' . $states . ' ON ' . $user_sessions . '.state_id = ' . $states . '.state_id LEFT JOIN ' . $countries . ' ON ' . $user_sessions . '.country_id = ' . $countries . '.country_id WHERE ' . $views . '.page_id = %d ' . $condition . ' ORDER BY ' . $views . '.viewed_at DESC LIMIT %d',
-			$spread
-		);
-		return $wpdb->get_results( $query );
+		$p_id = isset( $args['p_id'] ) ? $args['p_id'] : 0;
+		return self::detailed_report_rows( $p_id, $limit, 0, $args, false );
 	}
 
-	public static function get_detailed_reports_with_pagi( $p_id, $limit, $page = 20, $args = array() ) {
-		global $wpdb;
-
-		$views            = self::get_table_name( self::VIEWS );
-		$views_data_table = self::get_table_name( self::VIEWS_DATA );
-		$user_sessions    = self::get_table_name( self::SESSIONS );
-		$cities           = self::get_table_name( self::CITIES );
-		$states           = self::get_table_name( self::STATES );
-		$countries        = self::get_table_name( self::COUNTRIES );
-
-		$condition      = '';
-		$spread         = array();
-		$spread['p_id'] = absint( sanitize_text_field( $p_id ) );
-
-		if ( isset( $args['startDate'] ) && isset( $args['endDate'] ) && ! empty( $args['startDate'] ) ) {
-			$spread['startDate'] = sanitize_text_field( $args['startDate'] ) . ' 00:00:00';
-			$spread['endDate']   = sanitize_text_field( $args['endDate'] ) . ' 23:59:59';
-			$condition           .= ' AND ( ' . $views . '.viewed_at BETWEEN ' . $spread['startDate'] . ' AND ' . $spread['endDate'] . ' ) ';
-
-		}
-		if ( isset( $args['device_type'] ) && ! empty( $args['device_type'] ) ) {
-			$spread['device_type'] = sanitize_text_field( $args['device_type'] );
-			$condition             .= ' AND ' . $user_sessions . '.device_type = ' . $spread['device_type'] . ' ';
-
-		}
-		if ( isset( $args['device_os'] ) && ! empty( $args['device_os'] ) ) {
-			$spread['device_os'] = sanitize_text_field( $args['device_os'] );
-			$condition           .= ' AND ' . $user_sessions . '.device_os = ' . $spread['device_os'] . ' ';
-
-		}
-		if ( isset( $args['device_br'] ) && ! empty( $args['device_br'] ) ) {
-			$spread['device_br'] = sanitize_text_field( $args['device_br'] );
-			$condition           .= ' AND ' . $user_sessions . '.device_browser = ' . $spread['device_br'] . ' ';
-
-		}
-		$spread['offset'] = absint( $page );
-		$spread['limit']  = absint( $limit );
-
-		$query = 'SELECT * FROM ' . $views . ' INNER JOIN ' . $views_data_table . ' ON ' . $views . '.page_id = ' . $views_data_table . '.singular_id INNER JOIN ' . $user_sessions . ' ON ' . $views . '.user_session_id = ' . $user_sessions . '.user_session_id LEFT JOIN ' . $cities . ' ON ' . $user_sessions . '.city_id = ' . $cities . '.city_id LEFT JOIN ' . $states . ' ON ' . $user_sessions . '.state_id = ' . $states . '.state_id LEFT JOIN ' . $countries . ' ON ' . $user_sessions . '.country_id = ' . $countries . '.country_id WHERE ' . $views . '.page_id = ' . $spread['p_id'] . ' ' . $condition . ' ORDER BY ' . $views . '.viewed_at DESC LIMIT ' . $spread['offset'] . ' OFFSET ' . $spread['limit'];
-
-		return $wpdb->get_results( $query );
+	/**
+	 * Paged detailed report.
+	 *
+	 * @param int   $p_id     Page ID.
+	 * @param int   $offset   Rows to skip (sent by the admin script as "limit").
+	 * @param int   $per_page Rows to return.
+	 * @param array $args     Optional filters.
+	 * @return array
+	 */
+	public static function get_detailed_reports_with_pagi( $p_id, $offset, $per_page = 20, $args = array() ) {
+		return self::detailed_report_rows( $p_id, $per_page, $offset, $args, true );
 	}
 
 	public static function get_device_list() {
 		global $wpdb;
-		$user_sessions = self::get_table_name( self::SESSIONS );
 		return $wpdb->get_results(
-			'SELECT device_type FROM ' . $user_sessions . ' GROUP BY device_type ASC'
+			$wpdb->prepare( 'SELECT device_type FROM %i GROUP BY device_type ORDER BY device_type ASC', self::get_table_name( self::SESSIONS ) )
 		);
 	}
 
 	public static function get_device_os_list() {
 		global $wpdb;
-		$user_sessions = self::get_table_name( self::SESSIONS );
-		return $wpdb->get_results( 'SELECT device_os FROM ' . $user_sessions . ' GROUP BY device_os ASC' );
+		return $wpdb->get_results(
+			$wpdb->prepare( 'SELECT device_os FROM %i GROUP BY device_os ORDER BY device_os ASC', self::get_table_name( self::SESSIONS ) )
+		);
 	}
 
 	public static function get_device_br_list() {
 		global $wpdb;
-		$user_sessions = self::get_table_name( self::SESSIONS );
-		return $wpdb->get_results( 'SELECT device_browser FROM ' . $user_sessions . ' WHERE device_browser IS NOT NULL AND device_browser != "" GROUP BY device_browser ASC' );
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT device_browser FROM %i WHERE device_browser IS NOT NULL AND device_browser != '' GROUP BY device_browser ORDER BY device_browser ASC",
+				self::get_table_name( self::SESSIONS )
+			)
+		);
 	}
 
-	public static function get_trending_referrer_name( $startDate = '', $endDate = '' ) {
+	public static function get_trending_referrer_name( $start_date = '', $end_date = '' ) {
 		global $wpdb;
-		$user_sessions        = self::get_table_name( self::SESSIONS );
-		$referrers_table      = self::get_table_name( self::REFERRERS );
-		$referrer_types_table = self::get_table_name( self::REFERRER_TYPES );
-		$condition            = '';
-		$spread               = array();
+		$has_range = ( ! empty( $start_date ) && ! empty( $end_date ) ) ? 1 : 0;
 
-		if ( ! empty( $startDate ) && ! empty( $endDate ) ) {
-			$condition           .= ' WHERE ( ' . $user_sessions . '.created_at BETWEEN %s AND %s ) ';
-			$spread['startDate'] = $startDate . ' 00:00:00';
-			$spread['endDate']   = $endDate . ' 23:59:59';
-		}
-
-		if ( ! empty( $spread ) ) {
-			$ref = $wpdb->get_var(
-				$wpdb->prepare(
-					'SELECT `referrer_id`, COUNT(`referrer_id`) FROM ' . $user_sessions . ' ' . $condition . ' GROUP BY referrer_id HAVING COUNT(`referrer_id`) > 1',
-					$spread['startDate'],
-					$spread['endDate']
-				)
-			);
-		} else {
-			$ref = $wpdb->get_var( 'SELECT `referrer_id`, COUNT(`referrer_id`) FROM ' . $user_sessions . ' GROUP BY referrer_id HAVING COUNT(`referrer_id`) > 1' );
-		}
+		$ref = $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT referrer_id, COUNT(referrer_id) FROM %i WHERE ( %d = 0 OR created_at BETWEEN %s AND %s ) GROUP BY referrer_id HAVING COUNT(referrer_id) > 1',
+				self::get_table_name( self::SESSIONS ),
+				$has_range,
+				$has_range ? sanitize_text_field( $start_date ) . ' 00:00:00' : '1970-01-01 00:00:00',
+				$has_range ? sanitize_text_field( $end_date ) . ' 23:59:59' : '9999-12-31 23:59:59'
+			)
+		);
 
 		if ( 0 === (int) $ref ) {
-			return __( 'Direct', 'apvc' );
+			return __( 'Direct', 'advanced-page-visit-counter' );
 		}
 
 		return $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT CONCAT (' . $referrer_types_table . '.name, "/", ' . $referrer_types_table . '.type ) FROM ' . $referrers_table . ' INNER JOIN ' . $referrer_types_table . ' ON ' . $referrers_table . '.domain_name = ' . $referrer_types_table . '.domain_to_match WHERE `id` = %d',
+				"SELECT CONCAT(rt.name, '/', rt.type) FROM %i AS r INNER JOIN %i AS rt ON r.domain_name = rt.domain_to_match WHERE r.id = %d",
+				self::get_table_name( self::REFERRERS ),
+				self::get_table_name( self::REFERRER_TYPES ),
 				$ref
 			)
 		);
 	}
 
-
 	public static function get_referrers_list() {
 		global $wpdb;
-		$user_sessions        = self::get_table_name( self::SESSIONS );
 		$referrers_table      = self::get_table_name( self::REFERRERS );
 		$referrer_types_table = self::get_table_name( self::REFERRER_TYPES );
 
-		$ref = $wpdb->get_results( 'SELECT * FROM ' . $user_sessions . ' GROUP BY referrer_id' );
+		$refs = $wpdb->get_results(
+			$wpdb->prepare( 'SELECT referrer_id FROM %i GROUP BY referrer_id', self::get_table_name( self::SESSIONS ) )
+		);
 
 		$referrers_list = array();
-		if ( ! empty( $ref ) && count( $ref ) > 0 ) {
-			$index = 0;
-			foreach ( $ref as $refer ) {
+		foreach ( (array) $refs as $refer ) {
+			$referrer_id = absint( $refer->referrer_id );
+			$row         = array(
+				'visitors' => APVC_Admin_Helpers::filter_count_format( APVC_Helper_Functions::getTotalVisitorsForRef( $referrer_id ) ),
+				'views'    => APVC_Admin_Helpers::filter_count_format( APVC_Helper_Functions::getTotalViewsForRef( $referrer_id ) ),
+			);
 
-				if ( 0 === (int) $refer->referrer_id ) {
-					$referrers_list[ $index ]['referrer'] = __( 'Direct', 'apvc' );
-					$referrers_list[ $index ]['type']     = __( 'Direct', 'apvc' );
-					$referrers_list[ $index ]['visitors'] = APVC_Admin_Helpers::filter_count_format( APVC_Helper_Functions::getTotalVisitorsForRef( absint( $refer->referrer_id ) ) );
-					$referrers_list[ $index ]['views']    = APVC_Admin_Helpers::filter_count_format( APVC_Helper_Functions::getTotalViewsForRef( absint( $refer->referrer_id ) ) );
-				} else {
+			if ( 0 === $referrer_id ) {
+				$row['referrer']  = __( 'Direct', 'advanced-page-visit-counter' );
+				$row['type']      = __( 'Direct', 'advanced-page-visit-counter' );
+				$referrers_list[] = $row;
+				continue;
+			}
 
-					$refer_name = $wpdb->get_var(
-						$wpdb->prepare(
-							'SELECT `domain_name` FROM ' . $referrers_table . ' WHERE `id` = %d',
-							absint( $refer->referrer_id )
-						)
-					);
-
-					$ref_data = $wpdb->get_row(
-						$wpdb->prepare(
-							'SELECT * FROM ' . $referrer_types_table . ' WHERE `domain_to_match` = %s',
-							$refer_name
-						)
-					);
-
-					if ( ! empty( $ref_data->name ) ) {
-						$referrers_list[ $index ]['referrer'] = $ref_data->name;
-						$referrers_list[ $index ]['type']     = $ref_data->type;
-						$referrers_list[ $index ]['visitors'] = APVC_Admin_Helpers::filter_count_format( APVC_Helper_Functions::getTotalVisitorsForRef( absint( $refer->referrer_id ) ) );
-						$referrers_list[ $index ]['views']    = APVC_Admin_Helpers::filter_count_format( APVC_Helper_Functions::getTotalViewsForRef( absint( $refer->referrer_id ) ) );
-					}
-				}
-				$index++;
+			$ref_data = $wpdb->get_row(
+				$wpdb->prepare(
+					'SELECT rt.name, rt.type FROM %i AS r INNER JOIN %i AS rt ON r.domain_name = rt.domain_to_match WHERE r.id = %d',
+					$referrers_table,
+					$referrer_types_table,
+					$referrer_id
+				)
+			);
+			if ( ! empty( $ref_data->name ) ) {
+				$row['referrer']  = $ref_data->name;
+				$row['type']      = $ref_data->type;
+				$referrers_list[] = $row;
 			}
 		}
 
@@ -758,82 +698,67 @@ class APVC_Query {
 
 	public static function save_shortcode( $title, $shortcode ) {
 		global $wpdb;
-		$shortcodes_table = self::get_table_name( self::SHORTCODES );
-		$shortcodes_sql   = $wpdb->prepare(
-			'INSERT INTO ' . $shortcodes_table . ' (title, shortcode, date ) VALUES ( %s, %s, %s )',
-			$title,
-			$shortcode,
-			current_time( 'mysql' )
+		$wpdb->insert(
+			self::get_table_name( self::SHORTCODES ),
+			array(
+				'title'     => $title,
+				'shortcode' => $shortcode,
+				'date'      => current_time( 'mysql' ),
+			),
+			array( '%s', '%s', '%s' )
 		);
-
-		$wpdb->query( $shortcodes_sql );
 		return $wpdb->insert_id;
 	}
 
 	public static function delete_shortcode( $id ) {
 		global $wpdb;
-		$shortcodes_table = self::get_table_name( self::SHORTCODES );
-		if ( 0 < $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . $shortcodes_table . ' WHERE `id` = %d', $id ) ) ) {
-			return $wpdb->query(
-				$wpdb->prepare(
-					'DELETE FROM ' . $shortcodes_table . ' WHERE `id` = %d',
-					$id
-				)
-			);
-		}
+		return $wpdb->delete( self::get_table_name( self::SHORTCODES ), array( 'id' => absint( $id ) ), array( '%d' ) );
 	}
 
 	public static function get_custom_shortcodes() {
 		global $wpdb;
-		$shortcodes_table = self::get_table_name( self::SHORTCODES );
-		$shortcodes_sql   = 'SELECT * FROM ' . $shortcodes_table;
-		return $wpdb->get_results( 'SELECT * FROM ' . $shortcodes_table );
+		return $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i', self::get_table_name( self::SHORTCODES ) ) );
 	}
 
 	public static function get_current_page_counts( $post_id ) {
 		global $wpdb;
-		$views_data  = self::get_table_name( self::VIEWS_DATA );
-		$count_query = $wpdb->prepare(
-			'SELECT `views` FROM ' . $views_data . ' WHERE `singular_id` = %d',
-			$post_id
+		$count = $wpdb->get_var(
+			$wpdb->prepare( 'SELECT views FROM %i WHERE singular_id = %d', self::get_table_name( self::VIEWS_DATA ), $post_id )
 		);
-		$count       = $wpdb->get_var( $count_query );
 
-		$sCount = get_post_meta( $post_id, 'apvc_starting_count', true );
-		if ( isset( $sCount ) && 0 < $sCount ) {
-			$count = absint( $count ) + absint( $sCount );
+		$starting = get_post_meta( $post_id, 'apvc_starting_count', true );
+		if ( ! empty( $starting ) && 0 < $starting ) {
+			$count = absint( $count ) + absint( $starting );
 		}
 		return APVC_Admin_Helpers::filter_count_format( absint( $count ) );
 	}
 
 	public static function get_current_page_today_counts( $post_id ) {
 		global $wpdb;
-		$start_date_bs = new \DateTime( 'today 00:00:00' );
-		$end_date_bs   = new \DateTime( 'today 23:59:00' );
+		$start_date = APVC_Timezone_Helpers::start_of_locale_day( new \DateTime( 'today 00:00:00' ) );
+		$end_date   = APVC_Timezone_Helpers::end_of_locale_day( new \DateTime( 'today 23:59:00' ) );
 
-		$start_date = APVC_Timezone_Helpers::start_of_locale_day( $start_date_bs );
-		$end_date   = APVC_Timezone_Helpers::end_of_locale_day( $end_date_bs );
-
-		$views_data    = self::get_table_name( self::VIEWS );
-		$existing_data = $wpdb->prepare(
-			"SELECT COUNT(*) as views FROM $views_data WHERE `page_id` = %d AND `viewed_at` BETWEEN %s AND %s",
-			$post_id,
-			$start_date->format( APVC_DATE_FORMAT ),
-			$end_date->format( APVC_DATE_FORMAT )
+		$count = $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE page_id = %d AND viewed_at BETWEEN %s AND %s',
+				self::get_table_name( self::VIEWS ),
+				$post_id,
+				$start_date->format( APVC_DATE_FORMAT ),
+				$end_date->format( APVC_DATE_FORMAT )
+			)
 		);
-
-		return APVC_Admin_Helpers::filter_count_format( absint( $wpdb->get_var( $existing_data ) ) );
+		return APVC_Admin_Helpers::filter_count_format( absint( $count ) );
 	}
 
 	public static function get_total_counts() {
 		global $wpdb;
-		$views_data  = self::get_table_name( self::VIEWS_DATA );
-		$count_query = 'SELECT SUM(`views`) FROM ' . $views_data;
-		return APVC_Admin_Helpers::filter_count_format( ( $wpdb->get_var( $count_query ) ) ?? 0 );
+		$total = $wpdb->get_var( $wpdb->prepare( 'SELECT SUM(views) FROM %i', self::get_table_name( self::VIEWS_DATA ) ) );
+		return APVC_Admin_Helpers::filter_count_format( $total ?? 0 );
 	}
 
 	public static function get_starting_count( $id ) {
-		return APVC_Admin_Helpers::filter_count_format( ( get_post_meta( $id, 'apvc_starting_count', true ) ) ? get_post_meta( $id, 'apvc_starting_count', true ) : 0 );
+		$count = get_post_meta( $id, 'apvc_starting_count', true );
+		return APVC_Admin_Helpers::filter_count_format( $count ? $count : 0 );
 	}
 
 	public static function set_starting_count( $id, $count = 0 ) {
@@ -843,34 +768,15 @@ class APVC_Query {
 	public static function reset_everything() {
 		global $wpdb;
 
-		$views      = self::get_table_name( self::VIEWS );
-		$views_data = self::get_table_name( self::VIEWS_DATA );
-		$referrers  = self::get_table_name( self::REFERRERS );
-		$visitors   = self::get_table_name( self::VISITORS );
-		$sessions   = self::get_table_name( self::SESSIONS );
-		$e_commerce = self::get_table_name( self::WC_ORDERS );
-		$cities = self::get_table_name( self::CITIES );
-		$states = self::get_table_name( self::STATES );
-		$countries = self::get_table_name( self::COUNTRIES );
+		$tables = array( self::VIEWS, self::VIEWS_DATA, self::REFERRERS, self::SESSIONS, self::WC_ORDERS, self::CITIES, self::STATES, self::COUNTRIES );
+		foreach ( $tables as $table ) {
+			$wpdb->query( $wpdb->prepare( 'TRUNCATE TABLE %i', self::get_table_name( $table ) ) );
+		}
 
-		$wpdb->query( 'TRUNCATE TABLE `' . $views . '`' );
-		$wpdb->query( 'TRUNCATE TABLE `' . $views_data . '`' );
-		$wpdb->query( 'TRUNCATE TABLE `' . $referrers . '`' );
-		$wpdb->query( 'TRUNCATE TABLE `' . $visitors . '`' );
-		$wpdb->query( 'TRUNCATE TABLE `' . $sessions . '`' );
-		$wpdb->query( 'TRUNCATE TABLE `' . $e_commerce . '`' );
-		$wpdb->query( 'TRUNCATE TABLE `' . $cities . '`' );
-		$wpdb->query( 'TRUNCATE TABLE `' . $states . '`' );
-		$wpdb->query( 'TRUNCATE TABLE `' . $countries . '`' );
-
-		delete_transient( 'apvc_trend_top_pages' );
-		delete_transient( 'apvc_trend_top_posts' );
-		delete_transient( 'apvc_trend_top_countries' );
-		delete_transient( 'apvc_trend_top_states' );
-		delete_transient( 'apvc_trend_top_cities' );
-		delete_transient( 'apvc_trend_top_devices' );
-		delete_transient( 'apvc_trend_top_devices_os' );
-		delete_transient( 'apvc_trend_top_browsers' );
+		$transients = array( 'pages', 'posts', 'countries', 'states', 'cities', 'devices', 'devices_os', 'browsers' );
+		foreach ( $transients as $name ) {
+			delete_transient( 'apvc_trend_top_' . $name );
+		}
 		delete_transient( 'apvc_trend_refferer' );
 		delete_transient( 'apvc_trend_refferer_list' );
 
@@ -879,255 +785,278 @@ class APVC_Query {
 
 	public static function get_top_articles( $type ) {
 		global $wpdb;
-		$views_data = self::get_table_name( self::VIEWS_DATA );
-		$pages      = $wpdb->get_results( $wpdb->prepare( 'SELECT `singular_id` as page_id, `stored_title` as page_title, `stored_url` as page_url, `views` FROM ' . $views_data . ' WHERE `stored_type` = %s ORDER BY `views` DESC LIMIT 10', $type ) );
+		$pages = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT singular_id AS page_id, stored_title AS page_title, stored_url AS page_url, views FROM %i WHERE stored_type = %s ORDER BY views DESC LIMIT 10',
+				self::get_table_name( self::VIEWS_DATA ),
+				$type
+			)
+		);
 
 		$pages_list = array();
-		if ( ! empty( $pages ) && count( $pages ) > 0 ) {
-			$index = 0;
-			foreach ( $pages as $page ) {
-				$pages_list[ $index ]['page_id']       = $page->page_id;
-				$pages_list[ $index ]['page_title']    = ( 45 < strlen( $page->page_title ) ) ? substr( $page->page_title, 0, 45 ) . '...' : $page->page_title;
-				$pages_list[ $index ]['page_url']      = $page->page_url;
-				$pages_list[ $index ]['views']         = APVC_Admin_Helpers::filter_count_format( $page->views );
-				$pages_list[ $index ]['visitors']      = APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_trending( absint( $page->page_id ) ) );
-				$pages_list[ $index ]['user_sessions'] = APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_trending( absint( $page->page_id ) ) );
-				$index++;
-			}
+		foreach ( (array) $pages as $page ) {
+			$pages_list[] = array(
+				'page_id'       => $page->page_id,
+				'page_title'    => ( 45 < strlen( $page->page_title ) ) ? substr( $page->page_title, 0, 45 ) . '...' : $page->page_title,
+				'page_url'      => $page->page_url,
+				'views'         => APVC_Admin_Helpers::filter_count_format( $page->views ),
+				'visitors'      => APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_trending( absint( $page->page_id ) ) ),
+				'user_sessions' => APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_trending( absint( $page->page_id ) ) ),
+			);
 		}
-
 		return $pages_list;
 	}
 
 	public static function get_user_sessions_for_trending( $page_id ) {
 		global $wpdb;
-		$views_tbl = self::get_table_name( self::VIEWS );
-		return count( $wpdb->get_results( $wpdb->prepare( 'SELECT DISTINCT(user_session_id) as sessions FROM ' . $views_tbl . ' WHERE `page_id` = %d GROUP BY `user_session_id`', $page_id ) ) );
+		return (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(DISTINCT user_session_id) FROM %i WHERE page_id = %d', self::get_table_name( self::VIEWS ), $page_id )
+		);
 	}
 
 	public static function get_visitors_for_trending( $page_id ) {
 		global $wpdb;
-		$views_tbl     = self::get_table_name( self::VIEWS );
-		$user_sessions = self::get_table_name( self::SESSIONS );
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(DISTINCT s.visitor_id) FROM %i AS s LEFT JOIN %i AS v ON s.user_session_id = v.user_session_id WHERE v.page_id = %d',
+				self::get_table_name( self::SESSIONS ),
+				self::get_table_name( self::VIEWS ),
+				$page_id
+			)
+		);
+	}
 
-		return count( $wpdb->get_results( $wpdb->prepare( 'SELECT DISTINCT(visitor_id) as visitors FROM ' . $user_sessions . ' LEFT JOIN ' . $views_tbl . ' ON ' . $user_sessions . '.user_session_id = ' . $views_tbl . '.user_session_id WHERE `page_id` = %d GROUP BY `visitor_id`', $page_id ) ) );
+	/**
+	 * Top 10 values of a location table by views.
+	 *
+	 * @param string $table  Location table constant.
+	 * @param string $id_col Its ID column.
+	 * @param string $name   Its name column.
+	 * @return array Rows with views and the name column.
+	 */
+	private static function top_locations( $table, $id_col, $name ) {
+		global $wpdb;
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT COUNT(*) AS views, l.%i AS name FROM %i AS l LEFT JOIN %i AS s ON l.%i = s.%i LEFT JOIN %i AS v ON v.user_session_id = s.user_session_id WHERE l.%i IS NOT NULL GROUP BY l.%i ORDER BY views DESC LIMIT 10',
+				$name,
+				self::get_table_name( $table ),
+				self::get_table_name( self::SESSIONS ),
+				$id_col,
+				$id_col,
+				self::get_table_name( self::VIEWS ),
+				$name,
+				$name
+			)
+		);
 	}
 
 	public static function get_top_country() {
-		global $wpdb;
-		$views_tbl     = self::get_table_name( self::VIEWS );
-		$user_sessions = self::get_table_name( self::SESSIONS );
-		$countries     = self::get_table_name( self::COUNTRIES );
-
-		$pages    = $wpdb->get_results( 'SELECT COUNT(*) as views, country FROM ' . $countries . ' LEFT JOIN ' . $user_sessions . ' ON ' . $countries . '.country_id = ' . $user_sessions . '.country_id LEFT JOIN ' . $views_tbl . ' ON ' . $views_tbl . '.user_session_id = ' . $user_sessions . '.user_session_id WHERE country IS NOT NULL GROUP BY country ORDER BY views DESC LIMIT 10' );
 		$cnt_list = array();
-
-		if ( ! empty( $pages ) && count( $pages ) > 0 ) {
-			$index = 0;
-			foreach ( $pages as $page ) {
-				$country_id                          = self::get_country_id( $page->country );
-				$cnt_list[ $index ]['country']       = $page->country;
-				$cnt_list[ $index ]['views']         = APVC_Admin_Helpers::filter_count_format( $page->views );
-				$cnt_list[ $index ]['visitors']      = APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_country( $country_id ) );
-				$cnt_list[ $index ]['user_sessions'] = APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_country( $country_id ) );
-				$index++;
-			}
+		foreach ( (array) self::top_locations( self::COUNTRIES, 'country_id', 'country' ) as $row ) {
+			$country_id = self::get_country_id( $row->name );
+			$cnt_list[] = array(
+				'country'       => $row->name,
+				'views'         => APVC_Admin_Helpers::filter_count_format( $row->views ),
+				'visitors'      => APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_country( $country_id ) ),
+				'user_sessions' => APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_country( $country_id ) ),
+			);
 		}
-
 		return $cnt_list;
 	}
 
 	public static function get_visitors_for_country( $country ) {
 		global $wpdb;
-		$sessions_tbl = self::get_table_name( self::SESSIONS );
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(country_id) as country_id FROM ' . $sessions_tbl . ' WHERE `country_id` = %d GROUP BY visitor_id', $country ) );
+		return $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(country_id) FROM %i WHERE country_id = %d GROUP BY visitor_id', self::get_table_name( self::SESSIONS ), $country )
+		);
 	}
 
 	public static function get_country_id( $country ) {
 		global $wpdb;
-		$country_tbl = self::get_table_name( self::COUNTRIES );
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT country_id as country FROM ' . $country_tbl . ' WHERE `country` = %s', $country ) );
+		return $wpdb->get_var(
+			$wpdb->prepare( 'SELECT country_id FROM %i WHERE country = %s', self::get_table_name( self::COUNTRIES ), $country )
+		);
 	}
 
 	public static function get_user_sessions_for_country( $country ) {
 		global $wpdb;
-		$user_sessions_tbl = self::get_table_name( self::SESSIONS );
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(user_session_id) as users FROM ' . $user_sessions_tbl . ' WHERE `country_id` = %d', $country ) );
+		return $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(user_session_id) FROM %i WHERE country_id = %d', self::get_table_name( self::SESSIONS ), $country )
+		);
 	}
 
 	public static function get_top_states() {
-		global $wpdb;
-		$views_tbl     = self::get_table_name( self::VIEWS );
-		$user_sessions = self::get_table_name( self::SESSIONS );
-		$states        = self::get_table_name( self::STATES );
-
-		$pages    = $wpdb->get_results( 'SELECT COUNT(*) as views, state_name FROM ' . $states . ' LEFT JOIN ' . $user_sessions . ' ON ' . $states . '.state_id = ' . $user_sessions . '.state_id LEFT JOIN ' . $views_tbl . ' ON ' . $views_tbl . '.user_session_id = ' . $user_sessions . '.user_session_id WHERE state_name IS NOT NULL GROUP BY state_name ORDER BY views DESC LIMIT 10' );
 		$cnt_list = array();
-		if ( ! empty( $pages ) && count( $pages ) > 0 ) {
-			$index = 0;
-			foreach ( $pages as $page ) {
-				$state_id                            = APVC_Helper_Functions::get_state_id( $page->state_name );
-				$cnt_list[ $index ]['state']         = $page->state_name;
-				$cnt_list[ $index ]['views']         = APVC_Admin_Helpers::filter_count_format( $page->views );
-				$cnt_list[ $index ]['visitors']      = APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_states( $state_id ) );
-				$cnt_list[ $index ]['user_sessions'] = APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_states( $state_id ) );
-				$index++;
-			}
+		foreach ( (array) self::top_locations( self::STATES, 'state_id', 'state_name' ) as $row ) {
+			$state_id   = APVC_Helper_Functions::get_state_id( $row->name );
+			$cnt_list[] = array(
+				'state'         => $row->name,
+				'views'         => APVC_Admin_Helpers::filter_count_format( $row->views ),
+				'visitors'      => APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_states( $state_id ) ),
+				'user_sessions' => APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_states( $state_id ) ),
+			);
 		}
-
 		return $cnt_list;
 	}
 
 	public static function get_visitors_for_states( $state_id ) {
 		global $wpdb;
-		$sessions_tbl = self::get_table_name( self::SESSIONS );
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(state_id) FROM ' . $sessions_tbl . ' WHERE `state_id` = %d', $state_id ) );
+		return $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(state_id) FROM %i WHERE state_id = %d', self::get_table_name( self::SESSIONS ), $state_id )
+		);
 	}
 
 	public static function get_user_sessions_for_states( $state_id ) {
 		global $wpdb;
-		$user_sessions_tbl = self::get_table_name( self::SESSIONS );
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(user_session_id) FROM ' . $user_sessions_tbl . ' WHERE `state_id` = %d GROUP BY user_session_id', $state_id ) );
+		return $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(user_session_id) FROM %i WHERE state_id = %d GROUP BY user_session_id', self::get_table_name( self::SESSIONS ), $state_id )
+		);
 	}
 
 	public static function get_top_cities() {
-		global $wpdb;
-		$views_tbl     = self::get_table_name( self::VIEWS );
-		$user_sessions = self::get_table_name( self::SESSIONS );
-		$cities        = self::get_table_name( self::CITIES );
-
-		$pages     = $wpdb->get_results( 'SELECT COUNT(*) as views, city FROM ' . $cities . ' LEFT JOIN ' . $user_sessions . ' ON ' . $cities . '.city_id = ' . $user_sessions . '.city_id LEFT JOIN ' . $views_tbl . ' ON ' . $views_tbl . '.user_session_id = ' . $user_sessions . '.user_session_id WHERE city IS NOT NULL GROUP BY city ORDER BY views DESC LIMIT 10' );
 		$city_list = array();
-
-		if ( ! empty( $pages ) && count( $pages ) > 0 ) {
-			$index = 0;
-			foreach ( $pages as $page ) {
-				$city_id                              = APVC_Helper_Functions::get_city_id( $page->city );
-				$city_list[ $index ]['city']          = $page->city;
-				$city_list[ $index ]['views']         = APVC_Admin_Helpers::filter_count_format( $page->views );
-				$city_list[ $index ]['visitors']      = APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_states( $city_id ) );
-				$city_list[ $index ]['user_sessions'] = APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_states( $city_id ) );
-				$index++;
-			}
+		foreach ( (array) self::top_locations( self::CITIES, 'city_id', 'city' ) as $row ) {
+			$city_id     = APVC_Helper_Functions::get_city_id( $row->name );
+			$city_list[] = array(
+				'city'          => $row->name,
+				'views'         => APVC_Admin_Helpers::filter_count_format( $row->views ),
+				'visitors'      => APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_cities( $city_id ) ),
+				'user_sessions' => APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_cities( $city_id ) ),
+			);
 		}
-
 		return $city_list;
 	}
 
 	public static function get_visitors_for_cities( $city_id ) {
 		global $wpdb;
-		$sessions_tbl = self::get_table_name( self::SESSIONS );
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(city_id) FROM ' . $sessions_tbl . ' WHERE `city_id` = %d', $city_id ) );
+		return $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(city_id) FROM %i WHERE city_id = %d', self::get_table_name( self::SESSIONS ), $city_id )
+		);
 	}
 
 	public static function get_user_sessions_for_cities( $city_id ) {
 		global $wpdb;
-		$user_sessions_tbl = self::get_table_name( self::SESSIONS );
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(user_session_id) FROM ' . $user_sessions_tbl . ' WHERE `city_id` = %d GROUP BY user_session_id', $city_id ) );
+		return $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(user_session_id) FROM %i WHERE city_id = %d GROUP BY user_session_id', self::get_table_name( self::SESSIONS ), $city_id )
+		);
+	}
+
+	/**
+	 * Top 10 values of a device column by views.
+	 *
+	 * @param string $column device_type, device_os or device_browser.
+	 * @return array Rows with views and the column.
+	 */
+	private static function top_device_values( $column ) {
+		global $wpdb;
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS views, s.%i AS value FROM %i AS s LEFT JOIN %i AS v ON s.user_session_id = v.user_session_id WHERE s.%i != '' GROUP BY s.%i ORDER BY views DESC LIMIT 10",
+				$column,
+				self::get_table_name( self::SESSIONS ),
+				self::get_table_name( self::VIEWS ),
+				$column,
+				$column
+			)
+		);
+	}
+
+	/**
+	 * Distinct visitors for one device value.
+	 *
+	 * @param string $column Device column.
+	 * @param string $value  Its value.
+	 * @return int
+	 */
+	private static function device_visitors( $column, $value ) {
+		global $wpdb;
+		return (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(DISTINCT visitor_id) FROM %i WHERE %i = %s', self::get_table_name( self::SESSIONS ), $column, $value )
+		);
+	}
+
+	/**
+	 * Sessions for one device value.
+	 *
+	 * @param string $column Device column.
+	 * @param string $value  Its value.
+	 * @return int
+	 */
+	private static function device_sessions( $column, $value ) {
+		global $wpdb;
+		return (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(user_session_id) FROM %i WHERE %i = %s', self::get_table_name( self::SESSIONS ), $column, $value )
+		);
 	}
 
 	public static function get_top_devices() {
-		global $wpdb;
-		$views_tbl     = self::get_table_name( self::VIEWS );
-		$user_sessions = self::get_table_name( self::SESSIONS );
-		$pages         = $wpdb->get_results( 'SELECT COUNT(*) as views, device_type FROM ' . $user_sessions . ' LEFT JOIN ' . $views_tbl . ' ON ' . $user_sessions . '.user_session_id = ' . $views_tbl . '.user_session_id WHERE device_type != "" GROUP BY device_type ORDER BY views DESC LIMIT 10' );
-		$dvc_list      = array();
-		if ( ! empty( $pages ) && count( $pages ) > 0 ) {
-			$index = 0;
-			foreach ( $pages as $page ) {
-				$dvc_list[ $index ]['device']        = $page->device_type;
-				$dvc_list[ $index ]['views']         = APVC_Admin_Helpers::filter_count_format( $page->views );
-				$dvc_list[ $index ]['visitors']      = APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_devices( $page->device_type ) );
-				$dvc_list[ $index ]['user_sessions'] = APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_devices( $page->device_type ) );
-				$index++;
-			}
+		$list = array();
+		foreach ( (array) self::top_device_values( 'device_type' ) as $row ) {
+			$list[] = array(
+				'device'        => $row->value,
+				'views'         => APVC_Admin_Helpers::filter_count_format( $row->views ),
+				'visitors'      => APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_devices( $row->value ) ),
+				'user_sessions' => APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_devices( $row->value ) ),
+			);
 		}
-
-		return $dvc_list;
+		return $list;
 	}
 
 	public static function get_visitors_for_devices( $device_type ) {
-		global $wpdb;
-		$sessions_tbl = self::get_table_name( self::SESSIONS );
-		return count( $wpdb->get_results( $wpdb->prepare( 'SELECT DISTINCT(visitor_id) as visitor_id FROM ' . $sessions_tbl . ' WHERE `device_type` = %s GROUP BY `visitor_id`', $device_type ) ) );
+		return self::device_visitors( 'device_type', $device_type );
 	}
 
 	public static function get_user_sessions_for_devices( $device_type ) {
-		global $wpdb;
-		$user_sessions_tbl = self::get_table_name( self::SESSIONS );
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(user_session_id) as users FROM ' . $user_sessions_tbl . ' WHERE `device_type` = %s', $device_type ) );
+		return self::device_sessions( 'device_type', $device_type );
 	}
 
 	public static function get_top_devices_os() {
-		global $wpdb;
-		$views_tbl     = self::get_table_name( self::VIEWS );
-		$user_sessions = self::get_table_name( self::SESSIONS );
-		$pages         = $wpdb->get_results( 'SELECT COUNT(*) as views, device_os FROM ' . $user_sessions . ' LEFT JOIN ' . $views_tbl . ' ON ' . $user_sessions . '.user_session_id = ' . $views_tbl . '.user_session_id WHERE device_os != "" GROUP BY device_os ORDER BY views DESC LIMIT 10' );
-
-		$dvc_list = array();
-		if ( ! empty( $pages ) && count( $pages ) > 0 ) {
-			$index = 0;
-			foreach ( $pages as $page ) {
-				$dvc_list[ $index ]['device_os']     = $page->device_os;
-				$dvc_list[ $index ]['views']         = APVC_Admin_Helpers::filter_count_format( $page->views );
-				$dvc_list[ $index ]['visitors']      = APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_device_os( $page->device_os ) );
-				$dvc_list[ $index ]['user_sessions'] = APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_device_os( $page->device_os ) );
-				$index++;
-			}
+		$list = array();
+		foreach ( (array) self::top_device_values( 'device_os' ) as $row ) {
+			$list[] = array(
+				'device_os'     => $row->value,
+				'views'         => APVC_Admin_Helpers::filter_count_format( $row->views ),
+				'visitors'      => APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_device_os( $row->value ) ),
+				'user_sessions' => APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_device_os( $row->value ) ),
+			);
 		}
-
-		return $dvc_list;
+		return $list;
 	}
 
 	public static function get_visitors_for_device_os( $device_os ) {
-		global $wpdb;
-		$sessions_tbl = self::get_table_name( self::SESSIONS );
-		return count( $wpdb->get_results( $wpdb->prepare( 'SELECT DISTINCT(visitor_id) as visitor_id FROM ' . $sessions_tbl . ' WHERE `device_os` = %s GROUP BY `visitor_id`', $device_os ) ) );
+		return self::device_visitors( 'device_os', $device_os );
 	}
 
 	public static function get_user_sessions_for_device_os( $device_os ) {
-		global $wpdb;
-		$user_sessions_tbl = self::get_table_name( self::SESSIONS );
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(user_session_id) as users FROM ' . $user_sessions_tbl . ' WHERE `device_os` = %s', $device_os ) );
+		return self::device_sessions( 'device_os', $device_os );
 	}
 
 	public static function get_top_browsers() {
-		global $wpdb;
-		$views_tbl     = self::get_table_name( self::VIEWS );
-		$user_sessions = self::get_table_name( self::SESSIONS );
-		$pages         = $wpdb->get_results( 'SELECT COUNT(*) as views, device_browser FROM ' . $user_sessions . ' LEFT JOIN ' . $views_tbl . ' ON ' . $user_sessions . '.user_session_id = ' . $views_tbl . '.user_session_id WHERE device_browser != "" GROUP BY device_browser ORDER BY views DESC LIMIT 10' );
-
-		$dvc_list = array();
-		if ( ! empty( $pages ) && count( $pages ) > 0 ) {
-			$index = 0;
-			foreach ( $pages as $page ) {
-				$dvc_list[ $index ]['device_browser'] = $page->device_browser;
-				$dvc_list[ $index ]['views']          = APVC_Admin_Helpers::filter_count_format( $page->views );
-				$dvc_list[ $index ]['visitors']       = APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_device_browser( $page->device_browser ) );
-				$dvc_list[ $index ]['user_sessions']  = APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_device_browser( $page->device_browser ) );
-				$index++;
-			}
+		$list = array();
+		foreach ( (array) self::top_device_values( 'device_browser' ) as $row ) {
+			$list[] = array(
+				'device_browser' => $row->value,
+				'views'          => APVC_Admin_Helpers::filter_count_format( $row->views ),
+				'visitors'       => APVC_Admin_Helpers::filter_count_format( self::get_visitors_for_device_browser( $row->value ) ),
+				'user_sessions'  => APVC_Admin_Helpers::filter_count_format( self::get_user_sessions_for_device_browser( $row->value ) ),
+			);
 		}
-
-		return $dvc_list;
+		return $list;
 	}
 
 	public static function get_visitors_for_device_browser( $device_browser ) {
-		global $wpdb;
-		$sessions_tbl = self::get_table_name( self::SESSIONS );
-		return count( $wpdb->get_results( $wpdb->prepare( 'SELECT DISTINCT(visitor_id) as visitor_id FROM ' . $sessions_tbl . ' WHERE `device_browser` = %s GROUP BY `visitor_id`', $device_browser ) ) );
+		return self::device_visitors( 'device_browser', $device_browser );
 	}
 
 	public static function get_user_sessions_for_device_browser( $device_browser ) {
-		global $wpdb;
-		$user_sessions_tbl = self::get_table_name( self::SESSIONS );
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(user_session_id) as users FROM ' . $user_sessions_tbl . ' WHERE `device_browser` = %s', $device_browser ) );
+		return self::device_sessions( 'device_browser', $device_browser );
 	}
 
 	public static function get_campaign_full_url( $code ) {
 		global $wpdb;
-		$campaign_urls = self::get_table_name( self::CAMPAIGN_URLS );
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT campaign_url as users FROM ' . $campaign_urls . ' WHERE `campaign_url_code` = %s', $code ) );
+		return $wpdb->get_var(
+			$wpdb->prepare( 'SELECT campaign_url FROM %i WHERE campaign_url_code = %s', self::get_table_name( self::CAMPAIGN_URLS ), $code )
+		);
 	}
-
 }

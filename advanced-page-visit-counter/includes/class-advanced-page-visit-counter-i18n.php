@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Define the internationalization functionality
  *
@@ -34,11 +38,7 @@ class Advanced_Page_Visit_Counter_i18n {
 	 */
 	public function load_plugin_textdomain() {
 
-		load_plugin_textdomain(
-			'advanced-page-visit-counter',
-			false,
-			dirname( dirname( plugin_basename( __FILE__ ) ) ) . '/languages/'
-		);
+		// WordPress loads translations for plugins hosted on WordPress.org automatically (since 4.6).
 
 	}
 

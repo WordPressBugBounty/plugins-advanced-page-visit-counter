@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 class APVC_Salt {
 	/*
 	 * Used for salting visitor hashes.

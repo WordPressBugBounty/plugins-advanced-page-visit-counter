@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Fired during plugin deactivation
  *
@@ -20,7 +24,7 @@
  * @subpackage Advanced_Page_Visit_Counter/includes
  * @author     Page Visit Counter <developer@pagevisitcounter.com>
  */
-class Advanced_Page_Visit_Counter_Deactivator {
+class APVC_Deactivator {
 
 	/**
 	 * Short Description. (use period)
@@ -30,7 +34,7 @@ class Advanced_Page_Visit_Counter_Deactivator {
 	 * @since    1.0.0
 	 */
 	public static function deactivate() {
-
+		APVC_Data_Tools::unschedule_events();
 	}
 
 }

@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 class APVC_view_cache {
 
 	public $term;
@@ -19,23 +23,28 @@ class APVC_view_cache {
 
 	public static function update_cache( $type, $resource ) {
 		global $wpdb;
-		$resources_table = APVC_Query::get_table_name( APVC_Query::VIEWS_DATA );
-		$resource_key    = self::page_key( $type );
-		$resource_value  = self::page_value( $type, $resource );
+		if ( empty( $resource->id ) ) {
+			return;
+		}
+		$resource_value = self::page_value( $type, $resource );
 
-		$query = $wpdb->prepare(
-			"UPDATE $resources_table SET stored_title = %s, stored_url = %s, stored_type = %s, stored_type_label = %s, stored_author_id = %s, stored_author = %s, stored_date = %s, stored_category = %s WHERE $resource_key = %s",
-			self::get_title( $type, $resource_value ),
-			self::get_url( $type, $resource_value ),
-			self::get_type( $type, $resource_value ),
-			self::get_type_label( $type, $resource_value ),
-			self::get_author_id( $type, $resource_value ),
-			self::get_author( $type, $resource_value ),
-			self::get_date( $type, $resource_value ),
-			self::get_category( $type, $resource_value ),
-			$resource_value
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin's own table.
+		$wpdb->update(
+			APVC_Query::get_table_name( APVC_Query::VIEWS_DATA ),
+			array(
+				'stored_title'      => self::get_title( $type, $resource_value ),
+				'stored_url'        => self::get_url( $type, $resource_value ),
+				'stored_type'       => self::get_type( $type, $resource_value ),
+				'stored_type_label' => self::get_type_label( $type, $resource_value ),
+				'stored_author_id'  => self::get_author_id( $type, $resource_value ),
+				'stored_author'     => self::get_author( $type, $resource_value ),
+				'stored_date'       => self::get_date( $type, $resource_value ),
+				'stored_category'   => self::get_category( $type, $resource_value ),
+			),
+			array( 'id' => absint( $resource->id ) ),
+			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' ),
+			array( '%d' )
 		);
-		$wpdb->query($query);
 	}
 
 	public static function page_key( $type ) {
@@ -57,7 +66,7 @@ class APVC_view_cache {
 			case 'date_archive':
 				return $resource->date_archive;
 			case '404':
-				return $resource->not_found_url;
+				return isset( $resource->stored_url ) ? $resource->stored_url : '';
 			case 'search':
 				return $resource->search_querystring;
 			default:
@@ -69,15 +78,15 @@ class APVC_view_cache {
 			case 'singular_id':
 				return get_the_title( $resource_value );
 			case 'author_id':
-				return get_the_author_meta( 'display_name', $resource_value ) . ' ' . esc_html__( 'Archive', 'apvc' );
+				return get_the_author_meta( 'display_name', $resource_value ) . ' ' . esc_html__( 'Archive', 'advanced-page-visit-counter' );
 			case 'post_type':
-				return get_post_type_object( $resource_value )->labels->singular_name . ' ' . esc_html__( 'Archive', 'apvc' );
+				return get_post_type_object( $resource_value )->labels->singular_name . ' ' . esc_html__( 'Archive', 'advanced-page-visit-counter' );
 			case 'term_id':
 				return self::term( $resource_value )->name;
 			case 'home':
 				$id = get_option( 'page_for_posts' );
 				if ( $id == 0 ) {
-					return esc_html__( 'Blog', 'apvc' );
+					return esc_html__( 'Blog', 'advanced-page-visit-counter' );
 				} else {
 					return get_the_title( $id );
 				}
@@ -152,27 +161,27 @@ class APVC_view_cache {
 			case 'singular_id':
 				return get_post_type_object( get_post_type( $resource_value ) )->labels->singular_name;
 			case 'author_id':
-				return esc_html__( 'Author Archive', 'apvc' );
+				return esc_html__( 'Author Archive', 'advanced-page-visit-counter' );
 			case 'post_type':
 				return get_post_type_object( $resource_value )->labels->singular_name;
 			case 'term_id':
 				return get_taxonomy_labels( get_taxonomy( self::term( $resource_value )->taxonomy ) )->singular_name;
 			case 'home':
-				return esc_html__( 'Blog', 'apvc' );
+				return esc_html__( 'Blog', 'advanced-page-visit-counter' );
 			case 'date_archive':
 				list($type) = self::date_archive_type( $resource_value );
 
 				if ( $type == 'year' ) {
-					return esc_html__( 'Date Archive (Year)', 'apvc' );
+					return esc_html__( 'Date Archive (Year)', 'advanced-page-visit-counter' );
 				} elseif ( $type == 'month' ) {
-					return esc_html__( 'Date Archive (Month)', 'apvc' );
+					return esc_html__( 'Date Archive (Month)', 'advanced-page-visit-counter' );
 				} else {
-					return esc_html__( 'Date Archive (Day)', 'apvc' );
+					return esc_html__( 'Date Archive (Day)', 'advanced-page-visit-counter' );
 				}
 			case '404':
 				return '404';
 			case 'search':
-				return esc_html__( 'Search', 'apvc' );
+				return esc_html__( 'Search', 'advanced-page-visit-counter' );
 			default:
 				return null;
 		}

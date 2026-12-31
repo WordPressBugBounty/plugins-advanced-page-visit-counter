@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 class APVC_Geo_Database {
 
 	private $latest_geo_database_checksum = '320bfae90bc6257f0cb52191cc410995';
@@ -18,6 +22,10 @@ class APVC_Geo_Database {
 	}
 
 	private function skip_update() {
+		// Cron and front-end requests do not load verify_file_md5() (an admin file helper).
+		if ( ! function_exists( 'verify_file_md5' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
 
 		$file_missing = file_exists( $this->database_path() ) === false;
 
@@ -40,7 +48,7 @@ class APVC_Geo_Database {
 		}
 
 		if ( ! is_dir( APVC_GEO_DB_DIR ) ) {
-			mkdir( APVC_GEO_DB_DIR, 0777, true );
+			wp_mkdir_p( APVC_GEO_DB_DIR );
 		}
 
 		$this->download();

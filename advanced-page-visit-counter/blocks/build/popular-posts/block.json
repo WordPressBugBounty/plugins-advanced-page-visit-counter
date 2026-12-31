@@ -1,0 +1,95 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "apvc/popular-posts",
+  "version": "11.0.1",
+  "title": "Popular Posts",
+  "category": "widgets",
+  "icon": "chart-bar",
+  "description": "Lists the most viewed posts over a period you choose.",
+  "keywords": [
+    "popular",
+    "most viewed",
+    "top posts",
+    "views"
+  ],
+  "textdomain": "advanced-page-visit-counter",
+  "usesContext": [
+    "postId"
+  ],
+  "attributes": {
+    "heading": {
+      "type": "string",
+      "default": "Popular posts"
+    },
+    "number": {
+      "type": "integer",
+      "default": 5
+    },
+    "period": {
+      "type": "integer",
+      "default": 30
+    },
+    "postType": {
+      "type": "string",
+      "default": "post"
+    },
+    "category": {
+      "type": "integer",
+      "default": 0
+    },
+    "excludeCurrent": {
+      "type": "boolean",
+      "default": true
+    },
+    "showRank": {
+      "type": "boolean",
+      "default": true
+    },
+    "showThumbnail": {
+      "type": "boolean",
+      "default": false
+    },
+    "showViews": {
+      "type": "boolean",
+      "default": true
+    },
+    "shortNumbers": {
+      "type": "boolean",
+      "default": false
+    },
+    "label": {
+      "type": "string",
+      "default": "views"
+    }
+  },
+  "supports": {
+    "html": false,
+    "align": [
+      "wide",
+      "full"
+    ],
+    "color": {
+      "text": true,
+      "background": true,
+      "link": true
+    },
+    "typography": {
+      "fontSize": true,
+      "lineHeight": true
+    },
+    "spacing": {
+      "margin": true,
+      "padding": true
+    },
+    "__experimentalBorder": {
+      "color": true,
+      "radius": true,
+      "width": true,
+      "style": true
+    }
+  },
+  "editorScript": "file:./index.js",
+  "style": "file:./style-index.css",
+  "render": "file:./render.php"
+}

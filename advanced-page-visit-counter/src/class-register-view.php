@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 
 class APVC_Register_View {
 
@@ -17,6 +21,7 @@ class APVC_Register_View {
 	public $city_id;
 	public $visitor;
 	public $ended_at;
+	public $view_id = 0;
 
 	public function __construct( $rawData, $referrer_url, APVC_Visitor $visitor, $campaign_fields = array(), $viewed_at = null, $user_device = null, $ended_at = null ) {
 		$this->rawdata         = $rawData;
@@ -32,8 +37,9 @@ class APVC_Register_View {
 		$this->resource        = APVC_Helper_Functions::get_page_type_db( $this->rawdata );
 		$this->session         = APVC_Helper_Functions::get_user_session( $this );
 		$view_id               = APVC_Helper_Functions::create_view( $this );
+		$this->view_id         = absint( $view_id );
 		APVC_Helper_Functions::set_session_int_view( $this->session, $view_id );
-		APVC_Helper_Functions::set_session_last_view( $this->session, $view_id, $ended_at );
+		APVC_Helper_Functions::set_session_last_view( $view_id, ! empty( $ended_at ) ? $ended_at : gmdate( 'Y-m-d H:i:s' ), $this->session );
 	}
 
 
